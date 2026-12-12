@@ -119,6 +119,9 @@ func check_inputs() -> void:
 	check(RECIPE.layer_identity(relocated,"osm","a".repeat(64)) != source_namespace,"generation settings bind object namespace")
 	var values: Dictionary = RECIPE.inputs(recipe, document, false)
 	var digest: String = RECIPE.fingerprint(values)
+	var raw := recipe.merged({"racing_roads":false},true)
+	check(values.get("racing_roads") == true and RECIPE.fingerprint(RECIPE.inputs(raw, document, false)) != digest,"fitting is the default and changes the recipe identity")
+	check(RECIPE.layer_identity(raw,"osm","a".repeat(64)) == source_namespace,"fitting never renumbers source roads")
 	check(digest.length() == 64 and values.sources.size() == 4 and values.osm.size() == 1 and values.osm[0].crop.areas == ["relation/2", "relation/9"] and values.osm[0].scale_denominator == 3 and values.osm[0].pyproj == "3.7.2","inputs from the adopted notices: "+str(values))
 	check(values.sources.map(func(s): return s.role) == ["dem", "dem", "facilities", "osm"] and values.sources.all(func(s): return s.keys() == ["role", "bytes", "sha256"]),"sources by role then hash, without names: "+str(values.sources))
 	check(values.facilities == {"encoding":"utf-8", "category":"", "source_url":"", "accuracy":"unknown", "license":"CC0", "name_column":"n", "latitude_column":"lat", "longitude_column":"lon"} and values.dem == {"zero_m":20.5, "skipped":false} and values.traffic == {"driving_side":"right", "signal_style":"horizontal"},"settings without paths: "+str(values))
@@ -163,7 +166,7 @@ func run() -> void:
 	var base := {"version":1,"pbf":"src/a.pbf","areas":[{"name":"가상시"}],"project":"out/p","package":"/abs/m.memap"}
 	var parsed: Dictionary = RECIPE.parse(JSON.stringify(base), "/work/recipes")
 	check(parsed.ok and parsed.recipe.pbf == "/work/recipes/src/a.pbf" and parsed.recipe.project == "/work/recipes/out/p" and parsed.recipe.package == "/abs/m.memap","paths resolve against the recipe file")
-	for broken: Array in [[{"extra":1},"Unknown recipe key"],[{"version":2},"version"],[{"areas":[]},"areas"],[{"areas":[{"source_id":"relation/1"}]},"name"],[{"scale":9},"Scale"],[{"traffic":{"driving_side":"middle"}},"traffic"],[{"facilities":{"csv":"a.csv"}},"facilities needs"]]:
+	for broken: Array in [[{"racing_roads":1},"racing_roads"],[{"extra":1},"Unknown recipe key"],[{"version":2},"version"],[{"areas":[]},"areas"],[{"areas":[{"source_id":"relation/1"}]},"name"],[{"scale":9},"Scale"],[{"traffic":{"driving_side":"middle"}},"traffic"],[{"facilities":{"csv":"a.csv"}},"facilities needs"]]:
 		var value := base.duplicate(true)
 		value.merge(broken[0], true)
 		var result: Dictionary = RECIPE.parse(JSON.stringify(value))
@@ -320,6 +323,10 @@ func run() -> void:
 		"anchors":[{"name":"가상마을","source_id":"node/5","kind":"place=village","tier":2,"point":[9.0001,55.0001],"issue":"","context":japan}]})
 	wizard.project.text = "/tmp/p"; wizard.package.text = "/tmp/m.memap"; wizard.scale.value = 4; wizard.signal_style.select(2)
 	var built: Dictionary = RECIPE.parse(JSON.stringify(wizard.recipe()))
+	check(built.recipe.get("racing_roads") == true,"new cities default to racing road widths")
+	wizard.racing_roads.button_pressed = false
+	check(wizard.recipe().racing_roads == false,"source geometry remains selectable")
+	wizard.racing_roads.button_pressed = true
 	check(built.ok and built.recipe.center == [9.0001, 55.0001] and built.recipe.radius_km == 2.0 and built.recipe.scale == 4 and built.recipe.traffic == {"signal_style":"vertical"} and not built.recipe.has("dem"),"wizard recipe: "+str(built))
 	check(wizard.traffic().driving_side == "left" and wizard.traffic().signal_style == "vertical","automatic side from the country, explicit signals: "+str(wizard.traffic()))
 	wizard.matches.select(1, false); wizard._selected(1, true)
@@ -394,6 +401,7 @@ func run() -> void:
 		"traffic":{"driving_side":"right", "signal_style":"horizontal", "centre_line":"white"}}
 	fixed.regional.buildings = {"path":supplemental,"sha256":FileAccess.get_sha256(supplemental),"release":"2026-10-21.0","bbox":coverage,"source_url":"https://example.invalid/synthetic","license":"MIT synthetic"}
 	var circular: Dictionary = await runner.run(fixed)
+	check(circular.has("racing_roads") and circular.racing_roads.counts.get("preserved_roads",0) >= 1, "the road pass respects snapshot overrides")
 	check(circular.ok and not ui.store.document.get("play_area", []).is_empty(), "fixed circle worker, adoption and v1 export: " + str(circular.get("status", "")))
 	check(ui.store.document.get("roads", []).any(func(r): return r.get("widths_cm", []).any(func(w): return int(w) == 667) and r.get("markings", {}).get("lanes") == 6), "road correction survives worker, adoption and v1 export")
 	check(circular.get("inputs", {}).get("osm", []).any(func(o): return city.same_road_overrides(o.get("road_overrides", {}), fixed.road_overrides)), "adopted correction enters report fingerprint")
@@ -446,6 +454,7 @@ func run() -> void:
 	var squared: Dictionary = await runner.run({"version":1, "pbf":source, "center":[9.0001,55.0001], "radius_km":0.5, "shape":"square",
 		"project":scratch.path_join("square/project"), "package":scratch.path_join("square/city.memap"), "full_check":false,
 		"traffic":{"driving_side":"right", "signal_style":"horizontal"}})
+	check(squared.has("racing_roads") and squared.racing_roads.counts.get("widened_roads",0) > 0, "unprofiled streets get a racing width in the exported city")
 	var square_area: Array = ui.store.document.get("play_area", [])
 	check(squared.ok and square_area.size() == 1 and square_area[0].size() == 4, "square worker stores four corners: " + str(squared.get("status", "")) + " " + str(square_area))
 	check(squared.get("inputs", {}).get("osm", []).any(func(o): return o.crop.get("shape") == "square") and squared.extent.kind == "square", "square shape enters the report fingerprint")

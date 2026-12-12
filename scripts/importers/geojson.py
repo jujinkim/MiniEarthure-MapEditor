@@ -300,6 +300,18 @@ def convert(value, source, license_name, *, layer_id=None, source_bytes=None, ac
                     layer.coordinates.setdefault("osm_pedestrian_roads", []).append(road_id)
                 elif city and osm_graph:
                     road_tags = properties.get("_city_road_tags", {})
+                    # Keep the source role when the display style is optional or a deck.
+                    highway = road_tags.get("highway", "")
+                    if (highway in PEDESTRIAN or highway == "track" or properties.get("_city_author_geometry")
+                            or properties.get("_city_author_override")
+                            or road_tags.get("service") in ("alley", "driveway", "drive-through", "parking_aisle", "shortcut")):
+                        role = "preserve"
+                    elif highway.endswith("_link"):
+                        role = "ramp"
+                    else:
+                        role = "street" if highway == "service" else highway
+                    if role in ("preserve", "living_street", "motorway", "trunk", "primary", "secondary", "tertiary", "ramp", "street"):
+                        layer.coordinates.setdefault("osm_road_roles", {}).setdefault(role, []).append(road_id)
                     layer.road_info[road_id] = dict(highway=road_tags.get("highway"), name=road_tags.get("name"),
                         maxspeed=properties["_city_maxspeed"] if "_city_maxspeed" in properties else speed_kmh(road_tags.get("maxspeed")))
                 if not connected and not ground_refs and not walking:

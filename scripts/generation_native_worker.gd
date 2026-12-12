@@ -13,19 +13,21 @@ static func validate(request: Dictionary, directory: String, identity: String, p
 		failure = "Invalid environment generation request."
 	progress.call("source",0,0)
 	var regional_job: bool = request.get("generation") is Dictionary and request.generation.has("regional")
+	var racing_job: bool = request.get("generation") is Dictionary and request.generation.get("racing_roads") == true
 	var modules := ["environment_generation.py","environment_profiles.py","environment_assets.py","environment_layout.py","environment_composition.py","environment_metrics.py","asset_derivatives.py","reference_maps.py","driving_features.py","city_assets.py","driving_school_map.py"]
 	if regional_job: modules = ["regional_composition.py"]
-	if regional_job:
-		for module: String in ["regional.py","regional_road_conflicts.py","osm_furniture.py"]:
+	if racing_job: modules = ["city_racing.py"]
+	if regional_job or racing_job:
+		for module: String in ["regional.py","regional_road_conflicts.py","osm_furniture.py","osm_paint.py"]:
 			if failure != "": break
 			failure = FILES.write_new(directory.path_join(module),FileAccess.get_file_as_string("res://scripts/importers/"+module).to_utf8_buffer())
 	if regional_job and failure == "": failure = FILES.write_new(directory.path_join("kit/godot/regional_catalog.json"),FileAccess.get_file_as_bytes("res://addons/mapkit/godot/regional_catalog.json"))
 	for module: String in modules:
 		if failure != "": break
 		failure = FILES.write_new(directory.path_join(module),FileAccess.get_file_as_string("res://scripts/"+module).to_utf8_buffer())
-	if failure == "": failure = FILES.write_new(directory.path_join("kit/godot/driving_templates.json"),FileAccess.get_file_as_bytes("res://addons/mapkit/godot/driving_templates.json"))
+	if not regional_job and not racing_job and failure == "": failure = FILES.write_new(directory.path_join("kit/godot/driving_templates.json"),FileAccess.get_file_as_bytes("res://addons/mapkit/godot/driving_templates.json"))
 	# Only public library sources are staged. They remain unchanged.
-	for library: String in ([] if regional_job else ["richer-library","arcade-library"]):
+	for library: String in ([] if regional_job or racing_job else ["richer-library","arcade-library"]):
 		if failure != "": break
 		var base := "res://addons/mapkit/assets/"+library
 		var library_text := FileAccess.get_file_as_string(base.path_join("library.json"))
@@ -42,7 +44,7 @@ static func validate(request: Dictionary, directory: String, identity: String, p
 	var generated := directory.path_join("generated")
 	if failure == "":
 		var messages: Array = []
-		var status := OS.execute(request.python,PackedStringArray(["-B",directory.path_join("regional_composition.py" if regional_job else "environment_generation.py"),directory.path_join("request.json"),generated,"--kit",directory.path_join("kit")]),messages,true)
+		var status := OS.execute(request.python,PackedStringArray(["-B",directory.path_join(modules[0]),directory.path_join("request.json"),generated,"--kit",directory.path_join("kit")]),messages,true)
 		if status != 0: failure = "Environment generation failed: "+str(messages).right(1800)
 	var report := {}
 	var candidate := {}
@@ -94,7 +96,7 @@ static func validate(request: Dictionary, directory: String, identity: String, p
 				progress.call("prepare",1,1)
 				report.noop = true
 			else:
-				failure = FILES.apply(store,"Complete selected environment",report.patches,blobs,cells,true,context.merged({"prepared":prepared}))
+				failure = FILES.apply(store,"Fit city roads" if racing_job else "Complete selected environment",report.patches,blobs,cells,true,context.merged({"prepared":prepared}))
 		if failure == "" and request.generation.mode == "new":
 			progress.call("prepare",0,1)
 			progress.call("prepare",1,1)

@@ -13,7 +13,7 @@ same steps (`real_city_recipe.gd`, Editor tool format v1): new free-roam map
 (terrain 0, `cell_cm` default 12800) → extent → city import at 1:`scale` with
 review exclusions and `traffic` → adopt → optional facility CSV (`facilities`) →
 optional [regional composition](REGIONAL_SOURCES.md) (`regional`) → optional Copernicus `dem` folder (mosaic over the imported frame, grounded
-buildings) → save to `project` → Export to `package` (`full_check` default true;
+buildings) → fit racing roads → save to `project` → Export to `package` (`full_check` default true;
 `mobile_check` opens it under the 1.5 GiB phone budget). The extent is exactly one of `center: [longitude, latitude]` with
 `radius_km` (default 2, at most 2.5 source km), `place` (a named feature supplying that
 centre), `areas` (explicit administrative union) or `bbox` (explicit rectangle).
@@ -47,8 +47,45 @@ PBF review waits for the source worker to finish, fail or be cancelled, without
 an elapsed-time limit. A long source import retains ownership of its outputs
 and cannot become a completed recipe while its worker is still active.
 
-Recipe keys
-outside that list are refused; paths are relative to the recipe file. Every step
+**Widen roads and smooth bends for racing** is on by default. Set the v1 recipe
+boolean `racing_roads` to `false` to keep the adopted road dimensions. The switch
+changes the input fingerprint without changing the OSM object namespace.
+The standard vector import and the source dimensions described below remain
+available independently of the wizard.
+
+The Editor runs `city_racing.py` on the adopted map in centimetres, after any DEM fit.
+It submits the resulting ordinary v1 records as one validated command. The same
+geometry supplies driving surfaces, rendered roads, structural rails and map previews.
+The generation report records the numbers of widened roads and decks, rounded bends,
+protected records, constrained spans, paint adjustments and building setbacks.
+
+| Road role | Target carriageway width in the map |
+| --- | --- |
+| Living street, ordinary street | 2.85 m, 3.20 m |
+| Tertiary, secondary, primary | 3.60 m, 3.90 m, 4.20 m |
+| Trunk, motorway | 4.50 m, 4.80 m |
+| Ramp or tunnel, bridge or elevated deck | At least 3.80 m, 4.10 m respectively where space allows |
+
+- Existing wider segments retain their width or gain shoulder room. Lane counts,
+  surfaces, graph nodes, deck heights and clearance remain authored. Walking routes,
+  alleys, marked shortcuts, private drives, parking aisles, tracks and author
+  corrections retain their profiles.
+- A clear, level bend can take a tangent quadratic arc. The cutback fits both legs
+  and stops short of other centrelines. Sharp entries gain turning room. The shared
+  paint estimator reduces added samples on long joined roads to keep lane markings.
+- A spatial index limits widening near buildings, sidewalks, water, fences,
+  street furniture and parallel lanes. The limit propagates along approaches
+  and across two-arm joins. A deck can cross water. A rail needs extra clearance.
+  At a structural fork or side entry the original first station, width and
+  tangent stay fixed. A tight spot can therefore remain below its target.
+- Only the regional `trim_buildings` policy permits additional facade setbacks.
+  Simple flat-roofed residential, commercial or industrial solids must retain
+  at least 58% of their area. Courtyards, entrances, POIs and public buildings
+  are protected. The source snapshots and original import evidence remain intact.
+  Dense raster pavement follows the [regional cover budget](REGIONAL_SOURCES.md).
+  These steps run offline. Loading an existing package applies no fitting.
+
+Recipe keys outside that list are refused; paths are relative to the recipe file. Every step
 keeps its review and limits; a step that fails stops the run with `failed_step` and
 the status text (exit code 1); an ambiguous name lists `area_candidates` or
 `place_candidates`. When a recipe requests a DEM, its review and adoption must
@@ -59,7 +96,7 @@ succeed; a failed fit stops the build atomically. The report records the chosen
 
 - `inputs`: the adopted sources as role, bytes and SHA-256 (OSM PBF, facility CSV,
   each DEM tile), the OSM crop `bbox`, sorted area `source_id`s, shapely/GEOS and
-  pyproj/PROJ versions, 1:D, the authored-units profile, `cell_size_cm`, the map's
+  pyproj/PROJ versions, 1:D, the authored-units profile, `racing_roads`, `cell_size_cm`, the map's
   `driving_side`/`signal_style`, the facility settings without the CSV path and,
   when the recipe names a `dem` folder, `dem` (`zero_m`, `skipped`). Regional
   input descriptors, profiles and corrections are retained under each OSM input. Paths, file

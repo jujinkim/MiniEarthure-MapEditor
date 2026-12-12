@@ -10,7 +10,7 @@ extends RefCounted
 ## file. The Editor's own steps keep every limit and review.
 const AUTO := preload("./real_city_auto.gd")
 const VERSION := 1
-const KEYS := ["version","pbf","areas","bbox","place","center","radius_km","shape","scale","cell_cm","traffic","python","facilities","dem","dem_zero_m","road_overrides","regional","project","package","full_check","mobile_check"]
+const KEYS := ["version","pbf","areas","bbox","place","center","radius_km","shape","scale","cell_cm","traffic","python","facilities","dem","dem_zero_m","road_overrides","regional","racing_roads","project","package","full_check","mobile_check"]
 const FACILITY_KEYS := ["csv","license","encoding","name_column","latitude_column","longitude_column","category","source_url","accuracy"]
 const ENCODINGS := ["utf-8","cp949","euc-kr"]
 const MOBILE_BYTES := 1536 * 1024 * 1024
@@ -64,6 +64,7 @@ static func parse(text: String, base := "") -> Dictionary:
 	if recipe.has("road_overrides"):
 		var override_error: String = preload("./import_city.gd").road_override_error(overrides)
 		if override_error != "": return _error(override_error)
+	if recipe.has("racing_roads") and recipe.racing_roads is not bool: return _error("racing_roads must be a boolean")
 	if recipe.has("regional") and (recipe.regional is not Dictionary or recipe.regional.get("version") != 1 or recipe.regional.get("profile", {}) is not Dictionary): return _error("regional requires a v1 input object")
 	var facilities: Variant = recipe.get("facilities")
 	if facilities != null:
@@ -243,7 +244,7 @@ static func fingerprint(values: Dictionary) -> String:
 ## Output locations and local tool/source paths do not choose scenery variants.
 static func layer_identity(recipe: Dictionary, role: String, source_sha: String) -> String:
 	var semantic := recipe.duplicate(true)
-	for key in ["pbf","dem","project","package","python","full_check","mobile_check"]: semantic.erase(key)
+	for key in ["pbf","dem","project","package","python","full_check","mobile_check","racing_roads"]: semantic.erase(key)
 	for key in ["worldcover","buildings","landsat_ndvi"]:
 		if semantic.get("regional", {}).has(key): semantic.regional[key].erase("path")
 	if semantic.has("facilities"): semantic.facilities.erase("csv")
@@ -303,7 +304,7 @@ static func inputs(recipe: Dictionary, document: Dictionary, dem_skipped: bool) 
 		osm.append(block)
 	osm.sort_custom(func(a, b): return JSON.stringify(a, "", true) < JSON.stringify(b, "", true))
 	var traffic: Variant = document.get("traffic")
-	var result := {"recipe_version":VERSION, "sources":_sources(notices).map(func(s): return {"role":s.role, "bytes":s.bytes, "sha256":s.sha256}), "osm":osm,
+	var result := {"recipe_version":VERSION, "racing_roads":recipe.get("racing_roads", true), "sources":_sources(notices).map(func(s): return {"role":s.role, "bytes":s.bytes, "sha256":s.sha256}), "osm":osm,
 		"cell_size_cm":int(document.get("cell_size_cm", 0)),
 		"traffic":{"driving_side":traffic.get("driving_side", ""), "signal_style":traffic.get("signal_style", "")} if traffic is Dictionary else {}}
 	# White centre lines join the identity; yellow maps keep their earlier one.
@@ -374,6 +375,41 @@ static func digest_files(files: Array) -> String:
 			# HashingContext refuses an empty chunk; hashlib treats one as a no-op.
 			if value.size() > 0: hashing.update(value)
 	return hashing.finish().hex_encode()
+
+## Both passes use the same cancellable worker and revision-pinned history command.
+func _compose(recipe: Dictionary, kind: String, value: Variant) -> Dictionary:
+	var saved: String = ui.store.save_project(recipe.project)
+	if saved != "": report.error = saved; return _fail(kind+"_save")
+	var settings := {"mode":"fill"}
+	settings[kind] = value
+	var job := preload("./generation_native_job.gd").new()
+	var failure: String = job.start_generation(ui.store,settings,ui.import_python_path())
+	if failure != "": report.error = failure; job.cleanup(); return _fail(kind+"_start")
+	var owner_generation: int = ui.generation
+	var tree: SceneTree = ui.get_tree()
+	var store: RefCounted = ui.store
+	ui.regional_recipe_job = job
+	ui.busy = true
+	store.set_external_lock(true)
+	while not job.done or not job.exited:
+		if not is_instance_valid(ui) or not ui.is_inside_tree() or ui.generation != owner_generation or not job.matches(store): job.cancel()
+		job.poll()
+		await tree.process_frame
+	store.set_external_lock(false)
+	if not is_instance_valid(ui) or not ui.is_inside_tree():
+		job.cleanup()
+		return {"ok":false,"failed_step":kind+"_owner_closed"}
+	ui.regional_recipe_job = null
+	ui.busy = false
+	if not job.result.get("ok",false) or job.bundle.is_empty():
+		report.error = job.result.get("error",job.result.get("data", {}).get("error",{}))
+		job.cleanup()
+		return _fail(kind+"_review")
+	report[kind] = job.bundle.report.diagnostics[kind]
+	failure = job.commit(ui.store)
+	job.cleanup()
+	if failure != "": report.error = failure; return _fail(kind+"_apply")
+	return {}
 
 ## Execute one fixed-coverage recipe; limits never reduce requested coverage.
 func _run(recipe: Dictionary, _side_m: float) -> Dictionary:
@@ -503,35 +539,8 @@ func _run(recipe: Dictionary, _side_m: float) -> Dictionary:
 		if ui.store.document.get("pois", []).size() <= before or _rejects(): return _fail("facility_adopt")
 	if recipe.has("regional"):
 		_say("Composing regional sources")
-		var saved: String = ui.store.save_project(recipe.project)
-		if saved != "": report.error = saved; return _fail("regional_save")
-		var job := preload("./generation_native_job.gd").new()
-		var failure: String = job.start_generation(ui.store,{"mode":"fill","regional":regional},ui.import_python_path())
-		if failure != "": report.error = failure; job.cleanup(); return _fail("regional_start")
-		var owner_generation: int = ui.generation
-		var tree: SceneTree = ui.get_tree()
-		var store: RefCounted = ui.store
-		ui.regional_recipe_job = job
-		ui.busy = true
-		store.set_external_lock(true)
-		while not job.done or not job.exited:
-			if not is_instance_valid(ui) or not ui.is_inside_tree() or ui.generation != owner_generation or not job.matches(store): job.cancel()
-			job.poll()
-			await tree.process_frame
-		store.set_external_lock(false)
-		if not is_instance_valid(ui) or not ui.is_inside_tree():
-			job.cleanup()
-			return {"ok":false,"failed_step":"regional_owner_closed"}
-		ui.regional_recipe_job = null
-		ui.busy = false
-		if not job.result.get("ok",false) or job.bundle.is_empty():
-			report.error = job.result.get("error",job.result.get("data", {}).get("error",{}))
-			job.cleanup()
-			return _fail("regional_review")
-		report.regional = job.bundle.report.diagnostics.regional
-		failure = job.commit(ui.store)
-		job.cleanup()
-		if failure != "": report.error = failure; return _fail("regional_apply")
+		var composed := await _compose(recipe, "regional", regional)
+		if not composed.is_empty(): return composed
 	if str(recipe.get("dem", "")) != "":
 		# The DEM panel copies reviewed tiles into the saved project.
 		var saved: String = ui.store.save_project(recipe.project)
@@ -555,6 +564,10 @@ func _run(recipe: Dictionary, _side_m: float) -> Dictionary:
 		await _wait(_busy, 1800000)
 		if ui.store.document.heightmaps.is_empty() or _rejects(): return _fail("dem_adopt")
 		report.heightmaps = ui.store.document.heightmaps.size()
+	if recipe.get("racing_roads", true):
+		_say("Fitting streets, bends and bridge approaches")
+		var fitted := await _compose(recipe, "racing_roads", true)
+		if not fitted.is_empty(): return fitted
 	_say("Saving project")
 	ui._start_save(recipe.project)
 	await _wait(_busy, 1800000)

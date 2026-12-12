@@ -59,6 +59,15 @@ clipped to the saved playable boundary on the shared map-centimetre lattice.
 The clearance mask unions its buffered components before cover subtraction, so
 nested or overlapping shells retain their combined exclusion and open voids.
 
+With [racing roads](IMPORT_CITY.md) enabled, fragmented raster paving has a
+separate geometry budget. Count polygon vertices plus eight units per record for
+the fixed fields. Above 400,000 units the Editor removes the least area per unit
+first, aiming for 340,000. Only generated `regional-cover-` pavers of at most
+12 m² in map space can return to the underlying terrain. Detailed OSM paint,
+natural cover, water and road surfaces stay intact. The racing report gives the
+omitted fragment count and area in cm². MapKit still checks the resulting package
+against the selected memory allowance.
+
 Overture snapshots are bounded GeoJSON FeatureCollections with fixed `release`,
 `bbox`, GERS IDs, source references and available height/use/facade/roof information.
 Building parts retain parent IDs and their metric heights. Taller visible parts

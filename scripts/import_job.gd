@@ -14,7 +14,7 @@ const READ_BUDGET := 16384
 ## Mirrors osm_stream.REGIONAL_SOURCE_BYTES / REGIONAL_STAGES.
 const REGIONAL_SOURCE_BYTES := 512 * 1024 * 1024
 const REGIONAL_STAGES := ["extract_nodes", "extract_ways", "extract_relations", "extract_members", "extract_write_nodes", "extract_write_ways", "extract_write_relations"]
-const MODULES := ["geojson.py", "pbf_places.py", "facility_csv.py", "polygon_geometry.py", "import_layer.py", "projection.py", "vertical.py", "osm_heights.py", "osm_extract.py", "osm_water_crossings.py", "osm_structure_sections.py", "osm_review.py", "osm_area.py", "osm_stream.py", "osm_disk_nodes.py", "osm_generalize.py", "osm_roads.py", "road_overrides.py", "regional.py", "regional_road_conflicts.py", "osm_sites.py", "osm_furniture.py", "overture_area.py", "overture_transportation.py", "overture_land_cover.py"]
+const MODULES := ["geojson.py", "pbf_places.py", "facility_csv.py", "polygon_geometry.py", "import_layer.py", "projection.py", "vertical.py", "osm_heights.py", "osm_extract.py", "osm_water_crossings.py", "osm_structure_sections.py", "osm_review.py", "osm_area.py", "osm_stream.py", "osm_disk_nodes.py", "osm_generalize.py", "osm_roads.py", "osm_paint.py", "road_overrides.py", "regional.py", "regional_road_conflicts.py", "osm_sites.py", "osm_furniture.py", "overture_area.py", "overture_transportation.py", "overture_land_cover.py"]
 var pid := -1
 var identity := ""
 var layer_identity := ""

@@ -48,6 +48,7 @@ var climate: OptionButton
 var dem: LineEdit
 var project: LineEdit
 var package: LineEdit
+var racing_roads: CheckBox
 var full_check: CheckBox
 var mobile_check: CheckBox
 var progress: ProgressBar
@@ -178,6 +179,10 @@ func setup(owner_ui: Control) -> void:
 	project = _path_row(outputs, "Project folder", "", FileDialog.FILE_MODE_OPEN_DIR)
 	package = _path_row(outputs, "Exported map (.memap)", "*.memap", FileDialog.FILE_MODE_SAVE_FILE)
 	for edit: LineEdit in [project, package]: edit.text_changed.connect(func(_text): if not _syncing: _outputs_edited = true)
+	racing_roads = CheckBox.new()
+	racing_roads.text = I18N.t("Widen roads and smooth bends for racing")
+	racing_roads.button_pressed = true
+	right.add_child(racing_roads)
 	full_check = CheckBox.new()
 	full_check.text = I18N.t("Full 3D check of every cell")
 	full_check.button_pressed = true
@@ -411,7 +416,7 @@ func _describe() -> void:
 
 func recipe() -> Dictionary:
 	var value := {"version":RECIPE.VERSION, "pbf":pbf.text, "scale":int(scale.value),
-		"project":project.text, "package":package.text, "full_check":full_check.button_pressed, "mobile_check":mobile_check.button_pressed}
+		"project":project.text, "package":package.text, "racing_roads":racing_roads.button_pressed, "full_check":full_check.button_pressed, "mobile_check":mobile_check.button_pressed}
 	value.center = [longitude.value, latitude.value]
 	value.radius_km = radius.value
 	if shape.selected == 1: value.shape = "square"
