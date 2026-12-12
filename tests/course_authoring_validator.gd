@@ -19,6 +19,8 @@ func run() -> void:
 	ui.store.new_track(true)
 	ui.author_panel.open()
 	var panel: RefCounted = ui.author_panel.course_panel
+	panel._compare_roads()
+	check(ui.canvas.course_routes.is_empty() and panel.road_comparison.visible,"empty choice is diagnostic only")
 	check(panel._ground(Vector2(2000,3000)).height == ui.store.document.terrain_base_cm,"ground placement uses terrain height")
 	panel.level.select(1)
 	panel.height.value = 25

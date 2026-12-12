@@ -29,6 +29,16 @@ heading, ordering and proof import. **Test Drive** initializes the existing pack
 and Client launcher from the course start or a point chosen in the 3D view. Finish
 certification remains owned by the game.
 
+In **Courses**, select the last road checkpoint before a fork and choose
+**Compare roads to next gate**. Place the next checkpoint on the common exit
+road. The canvas marks the widest path in blue and the shortest different
+first turn in gold. Length and minimum width apply from junction to junction,
+using the nearer endpoint of each checkpoint road. This local preview searches
+up to ten roads and 300 m per path, with a bound on total work. It follows
+connected road nodes, so crossings on separate levels stay separate. Editing
+or changing selection clears the overlay. Test both paths for clearance,
+recovery and timing before distributing a course.
+
 Maps with roads add **Suggest course on roads**: pick a duration (20–300 s at the
 reference speed), then click a road; the camera direction picks the travel direction
 and the **Circuit** toggle picks the mode. The picked road ID selects the correct

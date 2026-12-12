@@ -29,6 +29,19 @@ func run() -> void:
 	await process_frame
 	ui.store.new_track(true)
 	check(ui.store.apply_command("Roads",grid(4,10000,800)) == "","synthetic road grid applies: " + ui.status_label.text)
+	var choice := preload("res://addons/mapkit/godot/road_choice.gd")
+	var gate := {"surface_id":"r0-1-10","position_cm":[19000,0,20000]}
+	var join := {"surface_id":"r2-1-10","position_cm":[31000,0,20000]}
+	var result := choice.compare(ui.store.document.roads,gate,join)
+	check(result.routes.size()==2 and result.routes[0].length_cm==10000 and result.routes[1].length_cm==30000
+		and result.routes[1].width_cm==800, "two distinct initial turns including reversed roads")
+	var road: Dictionary = ui.store.document.roads[0]
+	var other := road.duplicate(true)
+	other.from = "upper"
+	other.to = "upper_end"
+	check(choice.trace({"first":road,"upper":other},["first","upper"]).is_empty(),
+		"same horizontal position cannot join disconnected levels")
+	check(choice.compare(ui.store.document.roads,gate,gate).routes.is_empty(),"no choice on identical gate roads")
 	ui.show_tool_group("course")
 	var tools: Node = ui.course_tools
 	var before: Dictionary = ui.store.document.duplicate(true)

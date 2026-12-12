@@ -3,6 +3,11 @@
   "locale": "ko",
   "name": "한국어",
   "messages": {
+    "Compare roads to next gate": "다음 체크포인트까지 도로 비교",
+    "Select a road gate before a fork. The next gate must be on the exit road.": "분기 전 도로의 체크포인트를 선택하세요. 다음 체크포인트는 합류 후 도로에 있어야 합니다.",
+    "No distinct paths found within the local search.": "주변 도로에서 서로 다른 두 경로를 찾지 못했습니다.",
+    "Road search limit reached.": "도로 검색 한도에 도달했습니다.",
+    "Blue %.2f m · min %.2f m\nGold %.2f m · min %.2f m": "파랑 %.2f m · 최소 폭 %.2f m\n금색 %.2f m · 최소 폭 %.2f m",
     "Checking road surfaces…": "도로 표면 확인 중…",
     "No drivable surface on the selected road": "선택한 도로에서 주행 가능한 표면을 찾을 수 없습니다",
     "Selected road is obstructed at the checkpoint": "체크포인트의 도로가 막혀 있습니다",

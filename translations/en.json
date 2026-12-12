@@ -3,6 +3,11 @@
   "locale": "en",
   "name": "English",
   "messages": {
+    "Compare roads to next gate": "Compare roads to next gate",
+    "Select a road gate before a fork. The next gate must be on the exit road.": "Select a road gate before a fork. The next gate must be on the exit road.",
+    "No distinct paths found within the local search.": "No distinct paths found within the local search.",
+    "Road search limit reached.": "Road search limit reached.",
+    "Blue %.2f m · min %.2f m\nGold %.2f m · min %.2f m": "Blue %.2f m · min %.2f m\nGold %.2f m · min %.2f m",
     "Checking road surfaces…": "Checking road surfaces…",
     "No drivable surface on the selected road": "No drivable surface on the selected road",
     "Selected road is obstructed at the checkpoint": "Selected road is obstructed at the checkpoint",

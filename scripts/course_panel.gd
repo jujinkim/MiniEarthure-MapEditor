@@ -4,6 +4,7 @@ const I18N := preload("./locale_text.gd")
 var panel: Control
 var courses: OptionButton
 var points: ItemList
+var road_comparison: Label
 var name_input: LineEdit
 var shape: OptionButton
 var mode: OptionButton
@@ -44,9 +45,14 @@ func setup(owner: Control) -> void:
 	points.custom_minimum_size.y = 120
 	box.add_child(points)
 	points.item_selected.connect(func(i: int):
+		_clear_comparison()
 		height.value = draft[i].position_cm[1] / 100.0
 		radius.value = draft[i].radius_cm / 100.0
 		shape.select(0 if draft[i].shape == "sphere" else 1))
+	panel.button(box, "Compare roads to next gate", _compare_roads)
+	road_comparison = Label.new()
+	road_comparison.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(road_comparison)
 	panel.button(box, "Add checkpoint · click map", func(): _place(-1))
 	panel.button(box, "Move selected · click map", func():
 		if not points.get_selected_items().is_empty(): _place(points.get_selected_items()[0]))
@@ -149,7 +155,34 @@ func _move(delta: int) -> void:
 	_refresh()
 	points.select(i+delta)
 
+func _clear_comparison() -> void:
+	road_comparison.hide()
+	panel.editor.canvas.course_routes.clear()
+	panel.editor.canvas.queue_redraw()
+
+func _compare_roads() -> void:
+	_clear_comparison()
+	road_comparison.show()
+	var selected := points.get_selected_items()
+	road_comparison.text = I18N.t("Select a road gate before a fork. The next gate must be on the exit road.")
+	if selected.is_empty() or selected[0]+1 >= draft.size(): return
+	var before := draft[selected[0]]
+	var after := draft[selected[0]+1]
+	if before.surface_id == "terrain" or after.surface_id == "terrain": return
+	var result := preload("res://addons/mapkit/godot/road_choice.gd").compare(
+		panel.editor.store.document.get("roads",[]), before, after)
+	if result.routes.is_empty():
+		road_comparison.text = I18N.t("No distinct paths found within the local search.")
+	else:
+		var a: Dictionary = result.routes[0]
+		var b: Dictionary = result.routes[1]
+		panel.editor.canvas.course_routes.assign([a.points, b.points])
+		road_comparison.text = I18N.t("Blue %.2f m · min %.2f m\nGold %.2f m · min %.2f m") % [
+			a.length_cm / 100.0, a.width_cm / 100.0, b.length_cm / 100.0, b.width_cm / 100.0]
+	if result.limited: road_comparison.text += "\n" + I18N.t("Road search limit reached.")
+
 func _refresh() -> void:
+	_clear_comparison()
 	points.clear()
 	for i in draft.size(): points.add_item(I18N.t("%d · %s · height %.1f m · radius %.1f m") % [i+1,I18N.builtin(draft[i].shape),draft[i].position_cm[1]/100.0,draft[i].radius_cm/100.0])
 	panel.editor.canvas.course_points = draft.duplicate(true)
@@ -238,6 +271,7 @@ func teardown() -> void:
 	if panel != null and is_instance_valid(panel.editor.canvas):
 		if panel.editor.canvas.course_point_selected.is_connected(_point): panel.editor.canvas.course_point_selected.disconnect(_point)
 		panel.editor.canvas.course_points = []
+		panel.editor.canvas.course_routes.clear()
 		panel.editor.canvas.queue_redraw()
 	if is_instance_valid(picker): picker.queue_free()
 	if is_instance_valid(_preview): _preview.queue_free()

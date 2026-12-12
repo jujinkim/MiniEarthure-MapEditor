@@ -3,6 +3,7 @@ const I18N := preload("./locale_text.gd")
 const STYLE := preload("./workbench_style.gd")
 signal course_point_selected(point: Vector2)
 var course_points: Array = []
+var course_routes: Array[PackedVector2Array] = []
 signal selection_changed(ids: Array)
 signal status(text: String)
 var interaction_revision := 0
@@ -249,6 +250,12 @@ func _draw() -> void:
 		var rect := Rect2(start, end - start).abs()
 		draw_rect(rect, Color(1, 0.88, 0.3, 0.12))
 		draw_rect(rect, Color("c76035"), false, 1.5)
+	for i in course_routes.size():
+		var path := PackedVector2Array()
+		for point in course_routes[i]: path.append(screen([point.x, point.y]))
+		if path.size() < 2: continue
+		draw_polyline(path, Color("162437"), 6.0, true)
+		draw_polyline(path, Color("49c8ff") if i == 0 else Color("ffcb53"), 3.5, true)
 	for index in course_points.size():
 		var cp: Dictionary = course_points[index]
 		var p: Array = cp.position_cm

@@ -3,6 +3,11 @@
 "locale": "ja",
 "name": "日本語",
 "messages": {
+"Compare roads to next gate": "次のゲートまでの道路を比較",
+"Select a road gate before a fork. The next gate must be on the exit road.": "分岐前の道路のゲートを選んでください。次のゲートは合流後の道路に置きます。",
+"No distinct paths found within the local search.": "周辺に異なる経路が見つかりません。",
+"Road search limit reached.": "道路検索の上限に達しました。",
+"Blue %.2f m · min %.2f m\nGold %.2f m · min %.2f m": "青 %.2f m · 最小幅 %.2f m\n金 %.2f m · 最小幅 %.2f m",
 "Checking road surfaces…": "道路の路面を確認中…",
 "No drivable surface on the selected road": "選択した道路に走行可能な路面がありません",
 "Selected road is obstructed at the checkpoint": "チェックポイントの道路に障害物があります",
