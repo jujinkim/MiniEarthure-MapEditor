@@ -59,8 +59,19 @@ clipped to the saved playable boundary on the shared map-centimetre lattice.
 The clearance mask unions its buffered components before cover subtraction, so
 nested or overlapping shells retain their combined exclusion and open voids.
 
-With [racing roads](IMPORT_CITY.md) enabled, fragmented raster paving has a
-separate geometry budget. Count polygon vertices plus eight units per record for
+With [racing roads](IMPORT_CITY.md) enabled, the Editor stores the prevailing
+paving once when built-up cover exceeds 55% of the playable area after NDVI
+refinement and the automatic base would be grassland. The terrain takes
+`ground/pavers` and the matching concrete surface. Vegetation retains grass
+underneath. Explicit terrain choices take precedence. Indexed subtraction
+clips the remaining classes against nearby features. A class identical to the
+base in both appearance and physics needs no separate polygons.
+
+Generated fragments smaller than 1 m² in map space may revert to the base
+beyond 14 map metres from main roads, decks and planted areas. Wetland,
+detailed source paint and mapped water remain protected. The receipt records
+base coverage in m², omitted fragment count and omitted area in cm².
+Fragmented residual raster paving has a separate geometry budget. Count polygon vertices plus eight units per record for
 the fixed fields. Above 400,000 units the Editor removes the least area per unit
 first, aiming for 340,000. Only generated `regional-cover-` pavers of at most
 12 m² in map space can return to the underlying terrain. Detailed OSM paint,
@@ -165,8 +176,9 @@ also reserve space before procedural street furniture is placed. Shared lattice,
 courtyard, overlap and native validity rules still apply.
 
 Ground appearances remain separate from physical `Surface`. Explicit paving and
-natural ground keep different appearance IDs even when they share physics. A
-sidewalk connection candidate requires road proximity within ten source metres,
+natural ground keep different appearance IDs even when they share physics.
+Racing recipes keep the road sidewalks and skip the optional sidewalk area
+estimate. With fitting disabled, a candidate requires a road within ten source metres,
 a nearby retained building or barrier, built-up context and clear space outside
 buildings, water and natural ground. Its qualified area is disclosed in the report.
 

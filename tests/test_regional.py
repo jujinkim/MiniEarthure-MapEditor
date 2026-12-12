@@ -370,6 +370,40 @@ class Regional(unittest.TestCase):
         self.assertIn("ESA WorldCover",attribution["source"])
         self.assertIn(request["worldcover"]["license"],attribution["license"])
         with self.assertRaisesRegex(ValueError,"already applied"):composition.compose(out,request,self.catalog)
+    def test_street_priority_changes_only_unset_bases_and_keeps_vegetation(self):
+        request = deepcopy(self.request)
+        self.cover(request)
+        doc = self.document(request)
+        doc["zones"] = [dict(id="trees", polygon=[[4000,4000],[7000,4000],[7000,7000],[4000,7000]])]
+        before = deepcopy(doc)
+        out, report = composition.compose(doc, request, self.catalog, street_priority=True)
+        self.assertEqual(doc, before)
+        self.assertEqual((out["ground_style_id"], out["ground_surface"]), ("ground/pavers", "concrete"))
+        for key in ("roads", "buildings", "water_bodies", "zones"):
+            self.assertEqual(out[key], doc[key])
+        self.assertEqual(out["surface_areas"][0], doc["surface_areas"][0])
+        grass = unary_union([Polygon(s["polygon"]) for s in out["surface_areas"]
+                             if s.get("style_id") == "ground/grassland"])
+        self.assertTrue(grass.contains(Point(4500, 4500)))
+        self.assertEqual(grass.intersection(box(5000,5000,6000,6000)).area, 0)
+        self.assertEqual([p["after"] for p in report["patches"] if p["field"] == "ground_surface"], ["concrete"])
+        self.assertNotIn("sidewalk_candidate_m2", report["diagnostics"]["regional"]["counts"])
+        self.assertGreater(report["diagnostics"]["regional"]["counts"]["base_cover:pavers"], 0)
+        doc.update(ground_style_id="ground/rock", ground_surface="gravel")
+        original, _ = composition.compose(doc, request, self.catalog, street_priority=True)
+        self.assertEqual((original["ground_style_id"], original["ground_surface"]), ("ground/rock", "gravel"))
+        self.assertTrue(any(r.get("style_id")=="ground/pavers" for r in original["surface_areas"]))
+
+    def test_street_priority_keeps_compatible_grass_and_explicit_water(self):
+        request = deepcopy(self.request)
+        for code in (30, 80):
+            self.cover(request, code)
+            doc = self.document(request)
+            out, _ = composition.compose(doc, request, self.catalog, street_priority=True)
+            self.assertEqual(out["ground_style_id"], "ground/grassland")
+            self.assertEqual(out["surface_areas"], doc["surface_areas"])
+            self.assertEqual(out["water_bodies"], doc["water_bodies"])
+
     def test_validation_cells_use_the_document_origin(self):
         request=deepcopy(self.request)
         doc=self.document(request)

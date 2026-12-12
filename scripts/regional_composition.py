@@ -24,10 +24,10 @@ from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
 try:
-    import regional
+    import regional, main_streets
 except ModuleNotFoundError:
     sys.path.insert(0, str(Path(__file__).parent / "importers"))
-    import regional
+    import regional, main_streets
 
 OWNER = "mapeditor-regional-v1"
 WORLDCOVER = {10:"forest_floor", 20:"scrub", 30:"grassland", 40:"cropland", 50:"pavers", 60:"rock", 70:"snow", 80:None, 90:"wetland", 95:"wetland", 100:"scrub"}
@@ -234,7 +234,143 @@ def building_road_space(roads):
     return corridors(features,1,lambda f:[f["id"]])
 
 
-def compose(document, request, catalog):
+def clipped_cover(geometry, index):
+    """Clip only against features within reach of the 2 cm mitred offset."""
+    if geometry.is_empty:
+        return geometry
+    hits = index.query(geometry, predicate="dwithin", distance=10)
+    if not hits.size:
+        return geometry
+    blocked = unary_union(index.geometries.take(np.sort(hits)))
+    return geometry.difference(cover_clearance(blocked))
+
+
+def protected_frontage(doc, roads, vegetation):
+    """Keep full raster detail near primary driving routes and planted zones."""
+    notice = osm_notice(doc)
+    roles = {key: role for role, keys in notice["coordinates"].get("osm_road_roles", {}).items()
+             for key in keys}
+    ground = (r for r in doc.get("roads", []) if r.get("kind", "ground") == "ground")
+    major = [shape for road, shape in zip(ground, roads, strict=True) if main_streets.main_road(road, roles)]
+    # An elevated approach may run over a street even if it has no ground mask.
+    for road in doc.get("roads", []):
+        if road.get("kind") in ("overpass", "bridge", "elevated"):
+            line = LineString([(p[0], p[2]) for p in road["points"]])
+            major.append(line.buffer(max(road["widths_cm"])/2, quad_segs=2))
+    return STRtree(major + vegetation)
+
+
+def frontage_detail(pieces, protected, counts):
+    """Omit only distant sub-square-metre fragments of generated broad cover."""
+    result = []
+    for p in pieces:
+        if p.area >= 10000 or protected.query(p, predicate="dwithin", distance=1400).size:
+            result.append(p)
+        else:
+            counts["omitted_cover_fragments"] += 1
+            counts["omitted_cover_cm2"] += p.area
+    return result
+
+
+def ground_cover(doc, request, catalog, frame, boundary, occupied, roads, counts, street_priority):
+    existing = [Polygon(p["polygon"]) for p in doc.get("surface_areas", [])]
+    water = [Polygon(p["polygon"], p.get("islands", [])) for p in doc.get("water_bodies", [])]
+    vegetation = [Polygon(z["polygon"], z.get("exclusions", [])) for z in doc.get("zones", [])]
+    masks = existing + water + roads + occupied
+    selected = regional.profile(request.get("profile", {}), catalog)
+    # An explicit Editor base and its physics take precedence over broad cover.
+    automatic = not doc.get("ground_style_id") and not doc.get("ground_surface")
+    if automatic:
+        base = "snow" if selected["climate"] == "polar" else "rock" if selected["terrain"] == "canyon" else "sand" if selected["climate"] == "arid" else "grassland"
+        doc["ground_style_id"] = "ground/" + base
+    blocked = None if street_priority else unary_union(masks + vegetation)
+    # Integer cuts can move an oblique edge by a fraction of a centimetre.
+    # Keep the same two-map-centimetre clearance as city paint so raster cover
+    # cannot overlap a detailed source area after quantization and partitioning.
+    cover_blocked = None if street_priority else cover_clearance(blocked)
+    coverage = cover(request["worldcover"], frame, boundary) if "worldcover" in request else []
+    by_style = {}
+    for code, polygon in coverage:
+        style = WORLDCOVER[code]
+        if style is None: continue  # WorldCover water is not an inferred traversable surface.
+        if code == 60 and selected["terrain"] != "canyon" and selected["climate"] == "arid": style = "sand"
+        by_style.setdefault(style, []).append(polygon)
+    if "landsat_ndvi" in request:
+        green = landsat_green(request["landsat_ndvi"], frame, boundary)
+        # Retain finer natural classes and water. Within WorldCover only its
+        # broad built-up class can be split into paved and green residuals.
+        if "worldcover" in request:
+            paved = unary_union(by_style.get("pavers", []))
+            green = green.intersection(paved)
+            if not green.is_empty:
+                by_style["pavers"] = [paved.difference(green)]
+        if street_priority:
+            green = clipped_cover(green, STRtree(masks + vegetation))
+        else:
+            green = green.difference(cover_blocked)
+        counts["landsat_green_candidate_m2"] = green.area / 10000
+        if not green.is_empty:
+            by_style.setdefault("grassland", []).append(green)
+    if street_priority:
+        protected = protected_frontage(doc, roads, vegetation)
+        paved = sum(g.area for g in by_style.get("pavers", []))
+        if (automatic and doc["ground_style_id"] == "ground/grassland"
+                and paved > boundary.area * .55):
+            # One terrain material replaces thousands of pavement cutouts.
+            # Maintain grass beneath vegetation and do not infer built-up land
+            # from a coarse water pixel outside the surveyed water bodies.
+            doc["ground_style_id"] = "ground/pavers"
+            doc["ground_surface"] = catalog["ground"]["pavers"]["surface"]
+            by_style.setdefault("grassland", []).extend(vegetation)
+            by_style["grassland"].extend(g for code, g in coverage if code == 80)
+            # Actual vegetation is a protected exception even over bare soil.
+            index = STRtree(masks)
+        else:
+            index = STRtree(masks + vegetation)
+        base = doc.get("ground_style_id", "").removeprefix("ground/")
+        if (base in by_style and catalog["ground"][base]["surface"] ==
+                (doc.get("ground_surface") or "grass")):
+            counts["base_cover:"+base] = sum(g.area for g in by_style.pop(base)) / 10000
+    generated = []
+    order = sorted(by_style)
+    if street_priority and "grassland" in order:
+        order.remove("grassland")
+        order.insert(0, "grassland")
+    for i, style in enumerate(order):
+        shape = unary_union(by_style[style])
+        if street_priority:
+            residual = clipped_cover(shape, index)
+            if cover_blocked is not None:
+                residual = residual.difference(cover_blocked)
+        else:
+            residual = shape.difference(cover_blocked)
+        emitted = parts(residual)
+        if street_priority and style != "wetland":
+            emitted = frontage_detail(emitted, protected, counts)
+        for polygon in emitted:
+            record = dict(id="regional-cover-"+hashlib.sha256(style.encode()+polygon.wkb).hexdigest()[:24], polygon=ring(polygon), surface=catalog["ground"][style]["surface"], style_id="ground/"+style)
+            generated.append(record)
+        counts["cover:"+style] = sum(p.area for p in emitted) / 10000
+        if emitted and i+1 < len(order):
+            protection = cover_clearance(unary_union(emitted))
+            cover_blocked = protection if cover_blocked is None else cover_blocked.union(protection)
+    if street_priority:
+        # Sidewalk candidates are a report-only estimate. Source sidewalks
+        # already live on the roads and are never rebuilt from coarse cover.
+        return generated
+    # Sidewalk candidates require a retained building/fence within ten source
+    # metres of a road, and built-up cover. Coarse cover alone creates no ribbon.
+    built = unary_union(by_style.get("pavers", []))
+    natural = unary_union([p for style, gs in by_style.items() if style != "pavers" for p in gs] + water + vegetation + [Polygon(p["polygon"]) for p in doc.get("surface_areas", []) if p.get("surface") in ("grass", "dirt", "gravel")])
+    anchors = occupied + [LineString(b["line"]) for b in doc.get("barriers", [])]
+    candidate = unary_union([road.buffer(1000/frame.scale,quad_segs=2) for road in roads]).intersection(unary_union([g.buffer(1000/frame.scale,quad_segs=2) for g in anchors])).intersection(built).difference(blocked.union(natural)) if roads and anchors else Polygon()
+    # Broad built-up cover already paints these points; record the qualified
+    # sidewalk area distinctly in the production report for author review.
+    counts["sidewalk_candidate_m2"] = candidate.area/10000
+    return generated
+
+
+def compose(document, request, catalog, street_priority=False):
     original = document
     doc = deepcopy(document)
     notice = osm_notice(doc)
@@ -331,53 +467,8 @@ def compose(document, request, catalog):
                 added.add(polygon)
             source_bases=[s.get("base_cm",record["base_cm"]) for s in [record]+record.get("parts",[])] if record else []
             diagnostics.append(dict(source_id=sid, part_id=part.get("id",sid), style_id=part_style, region=region_id, record_ids=record_ids, source_bases_cm=source_bases, evidence=dict(type=basis.replace("source:", "auxiliary:"), height="auxiliary:height" if part.get("height") else height_basis, material=material_basis, architecture="context:profile", **part_evidence)))
-    existing = [Polygon(p["polygon"]) for p in doc.get("surface_areas", [])]
-    water = [Polygon(p["polygon"], p.get("islands", [])) for p in doc.get("water_bodies", [])]
-    vegetation = [Polygon(z["polygon"], z.get("exclusions", [])) for z in doc.get("zones", [])]
-    blocked = unary_union(existing + water + roads + occupied + added_shapes + vegetation)
-    # Integer cuts can move an oblique edge by a fraction of a centimetre.
-    # Keep the same two-map-centimetre clearance as city paint so raster cover
-    # cannot overlap a detailed source area after quantization and partitioning.
-    cover_blocked = cover_clearance(blocked)
-    coverage = cover(request["worldcover"], frame, boundary) if "worldcover" in request else []
-    by_style = {}
-    for code, polygon in coverage:
-        style = WORLDCOVER[code]
-        if style is None: continue  # WorldCover water is not an inferred traversable surface.
-        selected = regional.profile(request.get("profile", {}), catalog)
-        if code == 60 and selected["terrain"] != "canyon" and selected["climate"] == "arid": style = "sand"
-        by_style.setdefault(style, []).append(polygon)
-    if "landsat_ndvi" in request:
-        green = landsat_green(request["landsat_ndvi"], frame, boundary)
-        # Retain finer natural classes and water. Within WorldCover only its
-        # broad built-up class can be split into paved and green residuals.
-        if "worldcover" in request:
-            paved = unary_union(by_style.get("pavers", []))
-            green = green.intersection(paved)
-            if not green.is_empty:
-                by_style["pavers"] = [paved.difference(green)]
-        green = green.difference(cover_blocked)
-        counts["landsat_green_candidate_m2"] = green.area / 10000
-        if not green.is_empty:
-            by_style.setdefault("grassland", []).append(green)
-    generated = []
-    for style, geometries in sorted(by_style.items()):
-        residual = unary_union(geometries).difference(cover_blocked)
-        emitted = parts(residual)
-        for polygon in emitted:
-            record = dict(id="regional-cover-"+hashlib.sha256(style.encode()+polygon.wkb).hexdigest()[:24], polygon=ring(polygon), surface=catalog["ground"][style]["surface"], style_id="ground/"+style)
-            generated.append(record)
-        counts["cover:"+style] = sum(p.area for p in emitted) / 10000
-        if emitted: cover_blocked = cover_blocked.union(cover_clearance(unary_union(emitted)))
-    # Sidewalk candidates require a retained building/fence within ten source
-    # metres of a road, and built-up cover. Coarse cover alone creates no ribbon.
-    built = unary_union(by_style.get("pavers", []))
-    natural = unary_union([p for style, gs in by_style.items() if style != "pavers" for p in gs] + water + vegetation + [Polygon(p["polygon"]) for p in doc.get("surface_areas", []) if p.get("surface") in ("grass", "dirt", "gravel")])
-    anchors = occupied + added_shapes + [LineString(b["line"]) for b in doc.get("barriers", [])]
-    candidate = unary_union([road.buffer(1000/frame.scale,quad_segs=2) for road in roads]).intersection(unary_union([g.buffer(1000/frame.scale,quad_segs=2) for g in anchors])).intersection(built).difference(blocked.union(natural)) if roads and anchors else Polygon()
-    # Broad built-up cover already paints these points; record the qualified
-    # sidewalk area distinctly in the production report for author review.
-    counts["sidewalk_candidate_m2"] = candidate.area/10000
+    generated = ground_cover(doc, request, catalog, frame, boundary, occupied + added_shapes,
+                             roads, counts, street_priority)
     doc.setdefault("surface_areas", []).extend(generated)
     selected = regional.profile(request.get("profile", {}), catalog)
     environment = deepcopy(doc.get("environment") or dict(version=1,concept="metropolis",latitude_mdeg=round(frame.origin[1]*1000),longitude_mdeg=round(frame.origin[0]*1000),utc_offset_minutes=0,sunrise_minutes=360,sunset_minutes=1080,regions=[],lights=[],start_minutes=720))
@@ -391,8 +482,6 @@ def compose(document, request, catalog):
             environment["regions"].append(dict(id=region["id"]+f"-{index}",concept=environment["concept"],polygon=ring(polygon),**regional.profile(region["profile"],catalog,selected)))
     if len(environment["regions"]) > 64: raise ValueError("too many regional environment zones after clipping")
     doc["environment"] = environment
-    base_style = "snow" if selected["climate"] == "polar" else "rock" if selected["terrain"] == "canyon" else "sand" if selected["climate"] == "arid" else "grassland"
-    doc["ground_style_id"] = "ground/"+base_style
     distribution = {field: dict(sorted(Counter(record.get("style_id", "unspecified") for record in doc.get(field, [])).items())) for field in ("buildings", "roads", "surface_areas", "zones", "barriers")}
     evidence = Counter()
     for group in regional.receipt_rows(notice["coordinates"]["osm_city"],"groups"):
@@ -415,7 +504,7 @@ def compose(document, request, catalog):
         a={key(r):r for r in original.get(field,[])}; b={key(r):r for r in doc.get(field,[])}
         for identity in sorted(a.keys()|b.keys()):
             if a.get(identity) != b.get(identity): patches.append(dict(field=field,id=identity,before=a.get(identity),after=b.get(identity)))
-    for field in ("environment", "ground_style_id"):
+    for field in ("environment", "ground_style_id", "ground_surface"):
         if original.get(field) != doc.get(field): patches.append(dict(field=field,id="",before=original.get(field),after=doc.get(field)))
     costs = Counter()
     size = int(doc["cell_size_cm"])
@@ -438,7 +527,8 @@ def main():
         while os.getppid() == parent: time.sleep(.1)
         os._exit(3)
     threading.Thread(target=watch,daemon=True).start()
-    doc, report = compose(raw["document"], raw["generation"]["regional"], regional.catalogue(args.kit/"godot/regional_catalog.json"))
+    doc, report = compose(raw["document"], raw["generation"]["regional"], regional.catalogue(args.kit/"godot/regional_catalog.json"),
+                          street_priority=raw["generation"].get("street_priority") is True)
     args.destination.mkdir(parents=True,exist_ok=False)
     (args.destination/"document.json").write_text(regional.canonical(doc))
     (args.destination/"generation.json").write_text(regional.canonical(report))

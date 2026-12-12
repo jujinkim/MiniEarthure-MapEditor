@@ -382,6 +382,8 @@ func _compose(recipe: Dictionary, kind: String, value: Variant) -> Dictionary:
 	if saved != "": report.error = saved; return _fail(kind+"_save")
 	var settings := {"mode":"fill"}
 	settings[kind] = value
+	if kind == "regional": settings["street_priority"] = recipe.get("racing_roads", true)
+	if kind == "racing_roads": settings["street_source"] = recipe.pbf
 	var job := preload("./generation_native_job.gd").new()
 	var failure: String = job.start_generation(ui.store,settings,ui.import_python_path())
 	if failure != "": report.error = failure; job.cleanup(); return _fail(kind+"_start")

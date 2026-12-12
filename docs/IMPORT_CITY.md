@@ -59,6 +59,22 @@ geometry supplies driving surfaces, rendered roads, structural rails and map pre
 The generation report records the numbers of widened roads and decks, rounded bends,
 protected records, constrained spans, paint adjustments and building setbacks.
 
+The racing pass checks the pinned local PBF hash and reads only the selected
+ways and their nodes into memory. It uses the adopted source table to associate
+a main road with its original way. On level ground, a unique match in either
+direction with both endpoints within 2 map cm can recover a gentle source bend.
+The existing width stations and junction approaches remain fixed. Nearby
+obstacles, other roads and the joined paint budget can prevent recovery.
+A matched crossing node or a consistent directional lane count can refine
+markings. An ambiguous or unmarked crossing adds no paint.
+
+The pass places up to 192 distinct local names or route references on the
+longest associated segment of each road, subject to the remaining v1 POI budget.
+Each `street_name` point retains the source way URL and license. Conflicting
+names are skipped. The report counts matched segments, recovered bends, marking
+changes and labels. [Regional ground](REGIONAL_SOURCES.md) preserves detail along
+these main roads and around elevated approaches.
+
 | Road role | Target carriageway width in the map |
 | --- | --- |
 | Living street, ordinary street | 2.85 m, 3.20 m |
@@ -432,8 +448,10 @@ remainder so lattice points are whole map centimetres.
   look, the record's or, for the key's `own_share` of solids, its own) that the
   distant mesh keeps at every distance
   ([MapKit materials](../addons/mapkit/docs/RICHER_MATERIALS.md)).
-- Levels (0–64 m) set the simplification: lines ≤ level/4 (at most 4 m), areas ≤
-  level/4 (at most 8 m), buildings ≤ level/4 (at most 1 m). A level repeating the
+- Levels (0–64 m) bound simplification to one quarter of the level in source
+  metres. Motorways, trunks, primary through tertiary roads, their links and
+  roads with at least four lanes have a tighter 0.45 m cap, including ground
+  loops. Other lines cap at 4 m, areas at 8 m and buildings at 1 m. A level repeating the
   tolerances of a larger one (32 m after 64 m) is not built. Levels whose line
   tolerance is equal (16–64 m) share one derived road space: road-trimmed sources,
   landmark records and paint are built once and charge the same work budget.

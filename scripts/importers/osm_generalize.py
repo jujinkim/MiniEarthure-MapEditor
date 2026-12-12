@@ -21,6 +21,7 @@ from shapely.errors import GEOSException
 from projection import Coordinates
 from osm_extract import PEDESTRIAN, speed_kmh
 import osm_roads
+import main_streets
 import osm_sites
 from import_layer import BudgetExceeded, soft_limit, limit_snapshot, limit_restore, limit_delta, limit_replay
 
@@ -211,6 +212,13 @@ def _key(geometry):
 def strict_rings(geometry):
     rings = [geometry.exterior, *geometry.interiors]
     return all(ring.is_simple and len(set(ring.coords[:-1])) == len(ring.coords)-1 for ring in rings) and not any(a.intersects(b) for i,a in enumerate(rings) for b in rings[i+1:])
+
+
+def line_tolerance(properties, gap):
+    tags = properties.get("_city_road_tags", {})
+    lanes = properties.get("_city_lanes") or osm_roads.lanes(tags)
+    major = main_streets.main_class(tags.get("highway", ""), lanes)
+    return min(main_streets.SOURCE_ERROR_M if major else 4.0, gap/4)
 
 
 def is_building(feature, geometry):
@@ -559,7 +567,7 @@ class Generalizer:
                 # Source graph and estimated structure profiles keep every vertex.
                 fixed.append((deepcopy(f), g))
             else:
-                geometry, kept = self.simplified_line(f, g, min(4.0, gap / 4))
+                geometry, kept = self.simplified_line(f, g, line_tolerance(f["properties"], gap))
                 ordinary.append((deepcopy(f), geometry, kept, len(g.coords)))
         # Per ordinary piece: simplified segment widths, vertex source refs,
         # lane count and sidewalk.
@@ -703,7 +711,7 @@ class Generalizer:
             p=feature["properties"]
             if gap == 0 or "osm_loop_range" not in p or p.get("road_kind") != "ground" or "elevations_m" in p or len(geometry.coords)<=2:
                 continue
-            candidate=geometry.simplify(min(4.0,gap/4),preserve_topology=True)
+            candidate=geometry.simplify(line_tolerance(p, gap),preserve_topology=True)
             if not candidate.is_simple or len(candidate.coords)==len(geometry.coords): continue
             ids=self.road_tree.query(candidate.envelope)
             self.spend(len(ids))
@@ -1494,7 +1502,8 @@ class Generalizer:
                     road_clearance_m=self.road_clearance, trimmed_building_sources=sorted(self.trimmed_buildings),
                     road_footprint_corrections=self.road_footprint_corrections,
                     building_clearance_m=self.building_clearance, polygon_partition_gap_m=self.partition_gap, overlap_adjusted_sources=sorted(self.overlap_sources),
-                    line_tolerance_m=min(4.0, gap/4), polygon_tolerance_m=min(8.0, gap/4), building_tolerance_m=min(BUILDING_TOLERANCE, gap/4),
+                    line_tolerance_m=min(4.0, gap/4), main_line_tolerance_m=min(main_streets.SOURCE_ERROR_M, gap/4),
+                    polygon_tolerance_m=min(8.0, gap/4), building_tolerance_m=min(BUILDING_TOLERANCE, gap/4),
                     before=self.before, after=self.counts(items), source_ids=sorted(expected),
                     unmerged_numeric_groups=self.retained_groups, painted_pedestrian_ways=self.paint_ways,
                     water_crossing_evidence=deepcopy(self.collection.get("osm_water_crossings", [f["properties"]["_city_water_evidence"] for f,g in self.features if "_city_water_evidence" in f["properties"]])),

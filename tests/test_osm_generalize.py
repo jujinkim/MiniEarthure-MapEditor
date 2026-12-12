@@ -318,6 +318,18 @@ class City(unittest.TestCase):
         self.assertEqual(len(solids),2)
         self.assertTrue(all(g.intersection(box(21,0,29,30)).area<0.001 for g in solids))
 
+    def test_main_road_and_local_loop_keep_different_source_detail(self):
+        self.setup_city()
+        for i, name in enumerate(("secondary", "residential")):
+            z = 60*i
+            self.add(i+1, LineString([(0,z),(25,z+1),(50,z)]), osm_way_id=i+1,
+                     osm_node_refs=[i*3+1,i*3+2,i*3+3], osm_loop_range=[0,2],
+                     road_kind="ground", _city_road_tags=dict(highway=name))
+        output, meta = self.worker(3).candidate(16)
+        refs = {f["properties"]["osm_way_id"]:f["properties"]["osm_node_refs"] for f in output["features"]}
+        self.assertEqual(refs, {1:[1,2,3], 2:[4,6]})
+        self.assertEqual(meta["main_line_tolerance_m"], .45)
+
     def test_ground_bends_simplify_with_exact_source_positions_and_structure_protection(self):
         self.setup_city()
         line=LineString([(0,0),(10,0.1),(20,0),(30,0.1),(40,0)])

@@ -17,10 +17,10 @@ import shapely
 from shapely import LineString, Polygon, STRtree
 
 try:
-    import regional, osm_paint
+    import regional, osm_paint, main_streets
     from osm_furniture import SIZES
 except ModuleNotFoundError:
-    from importers import regional, osm_paint
+    from importers import regional, osm_paint, main_streets
     from importers.osm_furniture import SIZES
 
 
@@ -491,7 +491,18 @@ def paint_pressure(roads):
     return pressure
 
 
-def plan(document):
+def street_detail(document, source, pbf):
+    from regional_composition import Frame, osm_notice
+    notice = osm_notice(document)
+    ids = {r["id"] for r in document["roads"] if not r.get("design") and main_streets.main_road(r, source)}
+    groups = main_streets.road_sources(notice, ids)
+    selected = {key for refs in groups.values() for key in refs}
+    ways, nodes = main_streets.read_ways(pbf, notice["source"]["sha256"], selected)
+    return main_streets.enrich(document, (groups, ways, nodes), Frame(notice), notice["source"]["license"],
+                               obstacle_index(document)[0], paint_pressure)
+
+
+def plan(document, street_source=None):
     source, trim = roles(document)
     roads = document["roads"]
     floors = {r["id"]: floor(r, source) for r in roads}
@@ -554,6 +565,12 @@ def plan(document):
         patches = kept
     counts["setback_buildings"] = len(patches)
     document = limit_cover(document, patches, counts)
+    if street_source:
+        result, labels, details = street_detail(dict(document, roads=result), source, street_source)
+        if labels:
+            document = dict(document, pois=document.get("pois", []) + labels)
+            patches.extend(dict(field="pois", id=p["id"], before=None, after=p) for p in labels)
+        counts.update(details)
     costs = Counter()
     x0, z0 = document["bounds"]["min"]
     size = document["cell_size_cm"]
@@ -584,7 +601,8 @@ def main():
         os._exit(3)
 
     threading.Thread(target=watch, daemon=True).start()
-    doc, report = plan(json.loads(args.request.read_text())["document"])
+    request = json.loads(args.request.read_text())
+    doc, report = plan(request["document"], request["generation"].get("street_source"))
     args.destination.mkdir(parents=True, exist_ok=False)
     (args.destination/"document.json").write_text(regional.canonical(doc))
     (args.destination/"generation.json").write_text(regional.canonical(report))

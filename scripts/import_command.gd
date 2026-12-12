@@ -82,8 +82,9 @@ static func decode(value: Variant, allow_assets: bool = false, allow_generation:
 				return {"error":"Import cannot rewrite assembled geometry."}
 			continue
 		if not allow_assets and patch is Dictionary and patch.get("field") == "ground_surface":
-			# Only an absent surface may receive the natural city default.
-			if patch.get("id") != "" or patch.get("before") != null or patch.get("after") != TYPES.CITY_GROUND_SURFACE or candidate.get("ground_surface") != patch.after:
+			# Only the regional generator can select surveyed urban paving.
+			var urban: bool = allow_generation and candidate.get("ground_style_id") == "ground/pavers" and patch.get("after") == "concrete"
+			if patch.get("id") != "" or patch.get("before") != null or (not urban and patch.get("after") != TYPES.CITY_GROUND_SURFACE) or candidate.get("ground_surface") != patch.after:
 				return {"error":"Invalid imported ground surface."}
 			continue
 		if not allow_assets and patch is Dictionary and patch.get("field") == "traffic":
