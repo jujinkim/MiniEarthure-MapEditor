@@ -3,6 +3,10 @@
   "locale": "en",
   "name": "English",
   "messages": {
+    "Checking road surfaces…": "Checking road surfaces…",
+    "No drivable surface on the selected road": "No drivable surface on the selected road",
+    "Selected road is obstructed at the checkpoint": "Selected road is obstructed at the checkpoint",
+    "Checkpoint outside the play area": "Checkpoint outside the play area",
     "Cancel": "Cancel",
     "New seed": "New seed",
     "Circuit": "Circuit",

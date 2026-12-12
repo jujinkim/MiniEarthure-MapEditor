@@ -13,6 +13,9 @@ static func ensure_loaded() -> String:
 		return "The loaded MapKit extension does not provide MapKitBridge."
 	if not ClassDB.can_instantiate(&"MapKitWorkToken"):
 		return "The loaded MapKit extension does not provide MapKitWorkToken."
+	for method: String in ["suggest_road_course", "seed_road_course"]:
+		if not ClassDB.class_has_method(&"MapKitWorkingSnapshot", method):
+			return "The loaded MapKit working snapshot is missing the required method: " + method
 	for method: String in REQUIRED_METHODS:
 		if not ClassDB.class_has_method(&"MapKitBridge", method):
 			return "The loaded MapKit extension is missing the required method: " + method

@@ -26,6 +26,7 @@ const REOPEN_MAX_BYTES := 8 * 1024 * 1024 * 1024
 const RUNTIME_CELL_BUDGETS := ["chunk triangle budget", "occupancy limit", "occupied solid budget", "road local ", "road sampling limit", "road subdivision work", "sidewalk fragments", "courtyard topology", "water shoreline work"]
 var regional_side_cells := 0
 var working: RefCounted
+var road_token: RefCounted
 var mutex := Mutex.new()
 var cancelled := false
 var progress := "Preparing snapshot"
@@ -37,7 +38,14 @@ func _native(response: Variant) -> Variant:
 	LIMITS.native(limit_warnings, response)
 	return response
 
+func road_course(request: String, road_id: String, seeded: bool) -> Dictionary:
+	road_token.enter()
+	var raw: String = working.seed_road_course(request) if seeded else working.suggest_road_course(request, road_id)
+	road_token.leave()
+	return JSON.parse_string(raw)
+
 func cancel() -> void:
+	if road_token != null: road_token.cancel()
 	mutex.lock()
 	cancelled = true
 	mutex.unlock()

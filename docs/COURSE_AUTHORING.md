@@ -31,10 +31,13 @@ certification remains owned by the game.
 
 Maps with roads add **Suggest course on roads**: pick a duration (20–300 s at the
 reference speed), then click a road; the camera direction picks the travel direction
-and the **Circuit** toggle picks the mode. MapKit `suggest_road_course` returns gates
-along the road graph (see map-kit ROAD_DESIGN). An applicable proposal becomes an
+and the **Circuit** toggle picks the mode. The picked road ID selects the correct
+level at a crossing. The Editor checks both manual-start and seeded suggestions on
+a cancellable worker using a fork of MapKit’s working snapshot. It resolves
+generated surfaces with current DEM tiles, shortcut splits and proposed
+alignments. A cancelled or superseded check leaves the prior draft intact. An applicable proposal becomes an
 unsaved surface-course draft with its start direction; editing and **Save course to
-map** work as above, as one Undo. Blocking diagnostics leave the draft unchanged.
+map** work as above, as one Undo. Blocking diagnostics locate the failed gate and preserve the draft and its pending extras.
 Roads outside the course stay drivable. **Gimmicks** (0–16, default 4) asks for
 seeded boosts, jumps, ramps and rails along the course (new seed per suggestion);
 they preview with the gates. Saving applies the default alignment to unaligned host

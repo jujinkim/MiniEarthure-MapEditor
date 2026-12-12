@@ -85,7 +85,7 @@ func run() -> void:
 	ui.show_tool_group("course")
 	var first: Array = ui.store.document.roads[0].points[0]
 	ui.course_tools.binding = ui.course_tools.token(); ui.course_tools.circuit = false; ui.course_tools.road_seconds = 20
-	ui.course_tools.suggest_road(Vector3(float(first[0])/100,0,-float(first[2])/100),Vector3.ZERO)
+	await ui.course_tools.suggest_road(Vector3(float(first[0])/100,0,-float(first[2])/100),Vector3.ZERO)
 	assert(not ui.course_tools.road_proposal.is_empty() and ui.course_tools.road_proposal.roads.size() >= 1,"imported OSM roads accept a road course proposal")
 	ui.course_tools.manual_course = true; ui.course_tools.original = {}; ui.course_tools.binding = ui.course_tools.token(); ui.course_tools.circuit = false
 	ui.course_tools.gates = []

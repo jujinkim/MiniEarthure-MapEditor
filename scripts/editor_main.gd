@@ -115,6 +115,7 @@ var preview_x: SpinBox
 var preview_y: SpinBox
 var dialog: FileDialog
 var dialog_action := ""
+signal road_proposal_ready(result: Dictionary)
 var busy := false:
 	set(value):
 		busy = value
@@ -1324,6 +1325,26 @@ func _preview_cell_changed(_value: float) -> void:
 		_cancel_attachment()
 		preview_due = Time.get_ticks_msec() + 150
 
+func _start_road_proposal(request: Dictionary, road_id: String, seeded: bool) -> Dictionary:
+	if busy or store.editing_locked() or density_panel.task != null:
+		_status(I18N.t("Another operation is running; cancel it or wait."))
+		return {}
+	var task := PACKAGE_WORK.new()
+	task.working = store.working_snapshot().fork()
+	task.road_token = ClassDB.instantiate("MapKitWorkToken")
+	task.update("Checking road surfaces…")
+	var raw := JSON.stringify(request)
+	package_work = task
+	worker_generation = generation
+	busy = true
+	var error := worker.start(func(): return {"operation":"road_course", "result":task.road_course(raw, road_id, seeded)})
+	if error != OK:
+		package_work = null
+		busy = false
+		_status(I18N.diagnostic(error_string(error)))
+		return {}
+	return await road_proposal_ready
+
 func _start_package(operation: String, destination: String = "") -> void:
 	if operation == "export":
 		if store.editing_locked(): _status(store.EDIT_BUSY); return
@@ -1735,6 +1756,11 @@ func _process(_delta: float) -> void:
 	var output: Dictionary = worker.wait_to_finish()
 	busy = false
 	var result: Dictionary = output.result
+	if output.operation == "road_course":
+		var stale: bool = generation != worker_generation or package_work.stopped()
+		package_work = null
+		road_proposal_ready.emit({} if stale else result)
+		return
 	if output.operation == "reopen_package":
 		var stale: bool = generation != worker_generation or package_work.stopped()
 		package_work = null

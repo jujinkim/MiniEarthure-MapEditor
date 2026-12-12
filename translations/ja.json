@@ -3,6 +3,10 @@
 "locale": "ja",
 "name": "日本語",
 "messages": {
+"Checking road surfaces…": "道路の路面を確認中…",
+"No drivable surface on the selected road": "選択した道路に走行可能な路面がありません",
+"Selected road is obstructed at the checkpoint": "チェックポイントの道路に障害物があります",
+"Checkpoint outside the play area": "チェックポイントが走行エリア外にあります",
 "Cancel": "中止",
 "New seed": "新しいシード",
 "Circuit": "周回コース",

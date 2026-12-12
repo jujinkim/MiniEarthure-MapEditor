@@ -22,6 +22,7 @@ var closure_view: Node3D
 var road_picking := false
 var road_seconds := 60
 var road_proposal := {}
+var road_diagnostics: Array = []
 var road_gimmicks := 4
 var road_shortcuts := 2
 var road_seed := 0
@@ -53,7 +54,7 @@ func open() -> void:
 
 func changed() -> void:
 	if binding.get("session",-1) != editor.store.session_id:
-		manual_course = false; original = {}; course_name = I18N.t("My course"); circuit = false; start_direction = []; road_proposal = {}
+		manual_course = false; original = {}; course_name = I18N.t("My course"); circuit = false; start_direction = []; road_proposal = {}; road_diagnostics = []
 	road_candidate = {}
 	proposal = {}
 	road_picking = false
@@ -117,7 +118,7 @@ func refresh() -> void:
 	editor._button(panel,"Preview circuit connection",preview_closure)
 	editor._button(panel,"New course on surfaces",func():
 		editor._cancel_editing()
-		manual_course = true; original = {}; gates = []; proposal = {}; road_proposal = {}; road_candidate = {}; start_direction = []; binding = token(); refresh(); show_gates())
+		manual_course = true; original = {}; gates = []; proposal = {}; road_proposal = {}; road_diagnostics = []; road_candidate = {}; start_direction = []; binding = token(); refresh(); show_gates())
 	if not editor.store.document.get("roads",[]).is_empty():
 		var seconds := SpinBox.new()
 		seconds.min_value = 20; seconds.max_value = 300; seconds.step = 10; seconds.value = road_seconds
@@ -147,7 +148,7 @@ func refresh() -> void:
 		seed_row.add_child(seed_input)
 		editor._button(seed_row,"New seed",func(): race_seed = randi(); refresh())
 		editor._button(panel,"Seed race on roads",func(): editor._cancel_editing(); binding = token(); seed_race())
-		for diagnostic: Dictionary in road_proposal.get("diagnostics",[]):
+		for diagnostic: Dictionary in road_diagnostics:
 			var button: Button = editor._button(panel,I18N.diagnostic(diagnostic.message),func():
 				if diagnostic.position_cm != null: editor.preview_camera.frame(PREVIEW.point(diagnostic.position_cm),32))
 			button.custom_minimum_size.x = 220
@@ -270,7 +271,7 @@ func input(event: InputEvent) -> bool:
 			road_picking = false
 			var hit: Dictionary = editor.spatial.surface(event.position,true)
 			if hit.is_empty() or str(hit.get("road","")) == "": editor._status(I18N.t("Choose a start on a drivable road")); return true
-			suggest_road(hit.point,-editor.preview_camera.camera.global_basis.z)
+			suggest_road(hit.point,-editor.preview_camera.camera.global_basis.z,str(hit.road))
 			return true
 		if placing:
 			var hit: Dictionary = editor.spatial.surface(event.position)
@@ -418,10 +419,12 @@ func adjust_height(delta: float) -> bool:
 	return true
 
 ## Road proposals become an unsaved manual course; Save course to map seals it in one Undo step.
-func suggest_road(point: Vector3, forward: Vector3) -> bool:
+func suggest_road(point: Vector3, forward: Vector3, road_id := "") -> bool:
 	if not current(): return false
 	var request := {"start_cm":[roundi(point.x*100),roundi(-point.z*100)],"heading":[roundi(forward.x*1000),roundi(-forward.z*1000)],"mode":"circuit" if circuit else "sprint","duration_seconds":road_seconds,"gimmicks":road_gimmicks,"seed":road_seed,"shortcuts":road_shortcuts}
-	var result: Dictionary = JSON.parse_string(editor.store.bridge.suggest_road_course(JSON.stringify(editor.store.document),JSON.stringify(request)))
+	var expected := token()
+	var result: Dictionary = await editor._start_road_proposal(request, road_id, false)
+	if result.is_empty() or expected != token() or not current(): return false
 	editor.store.note_native(result)
 	if not result.ok: editor._status(I18N.error(result.error)); return false
 	return adopt_road(result.data)
@@ -430,7 +433,9 @@ func suggest_road(point: Vector3, forward: Vector3) -> bool:
 func seed_race() -> bool:
 	if not current(): return false
 	var request := {"seed":race_seed,"mode":"circuit" if circuit else "sprint","duration_seconds":road_seconds,"gimmicks":road_gimmicks,"shortcuts":road_shortcuts}
-	var result: Dictionary = JSON.parse_string(editor.store.bridge.seed_road_course(JSON.stringify(editor.store.document),JSON.stringify(request)))
+	var expected := token()
+	var result: Dictionary = await editor._start_road_proposal(request, "", true)
+	if result.is_empty() or expected != token() or not current(): return false
 	editor.store.note_native(result)
 	if not result.ok: editor._status(I18N.error(result.error)); return false
 	if not adopt_road(result.data.suggestion): return false
@@ -439,20 +444,32 @@ func seed_race() -> bool:
 	return true
 
 func adopt_road(suggestion: Dictionary) -> bool:
-	road_proposal = suggestion
-	road_candidate = {}
-	manual_course = true; original = {}; proposal = {}; selected = -1
-	if road_proposal.applicable and not (road_proposal.attachments.is_empty() and road_proposal.shortcuts.is_empty()):
-		var extras := {"shortcuts":road_proposal.shortcuts,"road_designs":road_proposal.road_designs,"attachments":road_proposal.attachments}
+	if not current(): return false
+	road_diagnostics = suggestion.diagnostics
+	if not suggestion.applicable:
+		# Keep an editable draft and its extras together if a new choice fails.
+		if gates.is_empty() and road_candidate.is_empty(): road_proposal = suggestion
+		for diagnostic: Dictionary in road_diagnostics:
+			if diagnostic.blocking:
+				editor._status(I18N.diagnostic(diagnostic.message))
+				break
+		refresh()
+		return false
+	var candidate := {}
+	if not (suggestion.attachments.is_empty() and suggestion.shortcuts.is_empty()):
+		var extras := {"shortcuts":suggestion.shortcuts,"road_designs":suggestion.road_designs,"attachments":suggestion.attachments}
 		var applied: Dictionary = JSON.parse_string(editor.store.bridge.apply_road_course_extras(JSON.stringify(editor.store.document),JSON.stringify(extras)))
 		editor.store.note_native(applied)
-		# Gates already omit bypassed corners, so a failed extras apply rejects the whole proposal.
-		if applied.ok: road_candidate = applied.data.document
-		else: road_proposal.applicable = false; editor._status(I18N.error(applied.error))
-	if road_proposal.applicable:
-		gates = road_proposal.gates.duplicate(true)
-		start_direction = [int(road_proposal.start_direction[0]),int(road_proposal.start_direction[1])]
-		editor._status(I18N.t("Review the road course, then save it to the map."))
+		if not applied.ok:
+			editor._status(I18N.error(applied.error))
+			return false
+		candidate = applied.data.document
+	road_proposal = suggestion
+	road_candidate = candidate
+	manual_course = true; original = {}; proposal = {}; selected = -1
+	gates = suggestion.gates.duplicate(true)
+	start_direction = [int(suggestion.start_direction[0]),int(suggestion.start_direction[1])]
+	editor._status(I18N.t("Review the road course, then save it to the map."))
 	show_gates()
 	refresh()
-	return road_proposal.applicable
+	return true
