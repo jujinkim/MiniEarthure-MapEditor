@@ -93,7 +93,7 @@ static func road_override_receipt(raw: Dictionary, requested: Dictionary) -> Str
 ## Local paths are acquisition details; provenance/fingerprints use content hashes.
 static func regional_input(value: Dictionary) -> Dictionary:
 	var result := value.duplicate(true)
-	for key: String in ["worldcover", "buildings"]:
+	for key: String in ["worldcover", "buildings", "landsat_ndvi"]:
 		if result.get(key) is Dictionary: result[key].erase("path")
 	return result
 

@@ -11,6 +11,7 @@ try:
     case.root=Path(sys.argv[1]);case.root.mkdir(parents=True,exist_ok=True)
     request=case.request
     case.cover(request)
+    case.landsat(request)
     def geo(g):return json.loads(json.dumps(mapping(transform(case.inverse,shapely_scale(g,3/100,-300,-300)))))
     parent=dict(id="synthetic-parent",height=12,has_parts=True,parts_complete=True,sources=[],**{"class":"school"})
     parent["parts"]=[dict(id="left",building_id=parent["id"],height=6,geometry=geo(box(1000,15000,2200,18000))),dict(id="right",building_id=parent["id"],height=9,geometry=geo(box(2400,15000,4000,18000)))]

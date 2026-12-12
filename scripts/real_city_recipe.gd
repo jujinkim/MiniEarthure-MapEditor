@@ -76,7 +76,7 @@ static func parse(text: String, base := "") -> Dictionary:
 	var resolved := recipe.duplicate(true)
 	for key in ["pbf","dem","project","package"]:
 		if resolved.has(key): resolved[key] = _path(str(resolved[key]), base)
-	for key: String in ["worldcover", "buildings"]:
+	for key: String in ["worldcover", "buildings", "landsat_ndvi"]:
 		if resolved.get("regional", {}).has(key):
 			if resolved.regional[key] is not Dictionary or resolved.regional[key].get("path") is not String: return _error("regional source needs a local snapshot path")
 			resolved.regional[key].path = _path(str(resolved.regional[key].path), base)
@@ -244,7 +244,7 @@ static func fingerprint(values: Dictionary) -> String:
 static func layer_identity(recipe: Dictionary, role: String, source_sha: String) -> String:
 	var semantic := recipe.duplicate(true)
 	for key in ["pbf","dem","project","package","python","full_check","mobile_check"]: semantic.erase(key)
-	for key in ["worldcover","buildings"]:
+	for key in ["worldcover","buildings","landsat_ndvi"]:
 		if semantic.get("regional", {}).has(key): semantic.regional[key].erase("path")
 	if semantic.has("facilities"): semantic.facilities.erase("csv")
 	return JSON.stringify({"recipe":semantic,"role":role,"source_sha256":source_sha},"",true,true).sha256_text().left(32)

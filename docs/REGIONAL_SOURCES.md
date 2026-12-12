@@ -31,6 +31,23 @@ the requested OSM extent. Missing files, hash changes, invalid coverage, unsuppo
 raster classes, invalid footprints and missing requested building parts fail the
 whole candidate. Offline generation never substitutes a different release.
 
+An optional `regional.landsat_ndvi` descriptor accepts an author-supplied
+[USGS Landsat NDVI](https://www.usgs.gov/landsat-missions/landsat-normalized-difference-vegetation-index)
+crop. Use the scene's Landsat 8 or 9 Collection 2 Level-2 product ID as
+`release` and the same six descriptor fields. Supply a cloud/shadow-masked,
+north-up single-band signed int16 GeoTIFF in the city's UTM zone at 30 m
+(up to 500,000 pixels). Keep the original scaled values. Masked pixels, fill
+and saturation are excluded. A crop with no usable samples in the requested
+extent fails. The acquisition command above handles WorldCover and Overture.
+Add the local NDVI descriptor to the recipe before starting the import.
+
+The Editor treats connected two-by-two blocks at NDVI ≥ 0.60 as a grassland
+estimate. With WorldCover it can refine only broad built-up cover. Alone it
+fills residual ground. Detailed OSM features, buildings, roads, water and
+vegetation keep precedence. The report gives the candidate area in map m² as
+`landsat_green_candidate_m2`. This coarse signal supplies neither road layout
+nor individual trees.
+
 WorldCover is a single-band WGS84 native 10 m grid, with the eleven published
 classes. It supplies broad cover, including built-up, rock/bare ground, vegetation,
 crops, wetland and snow. It supplies no individual sidewalk or flowerbed evidence.
@@ -84,7 +101,7 @@ identities. All horizontal and vertical source metres receive the same 1:D scale
 ```
 
 Put this object under the real-city recipe's `regional` key; the source example
-needs the actual acquisition descriptor. Both sources are optional, but a requested
+needs the actual acquisition descriptor. Each source is optional, but a requested
 source must succeed. Profiles use independent catalogue axes. Up to 64 ordered
 regions each contain `id`, a WGS84 longitude/latitude `polygon` and a partial
 `profile`. The first matching polygon wins; its provided axes override the base

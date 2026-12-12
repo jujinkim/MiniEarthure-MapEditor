@@ -300,6 +300,60 @@ class Regional(unittest.TestCase):
         path=self.root/"cover.tif"
         with rasterio.open(path,"w",driver="GTiff",width=120,height=120,count=1,dtype="uint8",crs="EPSG:4326",transform=from_origin(8.995,55.005,1/12000,1/12000)) as dst:dst.write(np.full((120,120),code,dtype="uint8"),1)
         request["worldcover"]=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest(),release="2021-v200",bbox=[8.995,54.995,9.005,55.005],source_url="https://example.invalid/synthetic",license="MIT synthetic")
+    def landsat(self, request, values=None, pixel=30):
+        path = self.root / "ndvi.tif"
+        x, y = self.projection.transform(9, 55)
+        if values is None:
+            values = np.full((24, 24), 2200, dtype="int16")
+            values[4:16, 4:14] = 7200
+            values[5, 5] = -19999
+            values[19, 18] = 7600
+        with rasterio.open(path, "w", driver="GTiff", width=24, height=24, count=1,
+                           dtype="int16", crs="EPSG:32632", nodata=-19999,
+                           transform=from_origin(x-360, y+360, pixel, pixel)) as dst:
+            dst.write(values, 1)
+        request["landsat_ndvi"] = dict(path=str(path), sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            release="LC09_L2SP_123045_20240501_20240508_02_T1", bbox=[8.995,54.995,9.005,55.005],
+            source_url="https://example.invalid/synthetic", license="MIT synthetic NDVI")
+
+    def test_landsat_refines_only_broad_ground_and_carries_provenance(self):
+        for code in [None, 50, 60, 80]:
+            request = deepcopy(self.request)
+            if code is not None: self.cover(request, code)
+            self.landsat(request)
+            doc = self.document(request)
+            before = deepcopy(doc)
+            out, report = composition.compose(doc, request, self.catalog)
+            self.assertEqual(doc, before)
+            self.assertEqual(out["roads"], doc["roads"])
+            green = unary_union([Polygon(p["polygon"]) for p in out["surface_areas"]
+                                 if p["style_id"] == "ground/grassland"])
+            if code in (60, 80):
+                self.assertTrue(green.is_empty)
+                continue
+            self.assertTrue(green.covers(Point(8500, 12500)))
+            self.assertFalse(green.covers(Point(3500, 16500)))  # masked
+            self.assertFalse(green.covers(Point(16500, 2500)))  # single pixel
+            for protected in [box(5000,5000,6000,6000), box(5000,13000,8000,15000), box(0,9750,20000,10250)]:
+                self.assertFalse(green.intersects(protected))
+            receipt = report["diagnostics"]["regional"]
+            self.assertGreater(receipt["counts"]["landsat_green_candidate_m2"], 0)
+            self.assertNotIn("path", receipt["inputs"]["landsat_ndvi"])
+            self.assertIn("USGS Landsat NDVI", out["attributions"][-1]["source"])
+            self.assertEqual((out, report), composition.compose(doc, request, self.catalog))
+
+    def test_landsat_refuses_wrong_content_and_grid_before_mutating(self):
+        for pixel, value, mismatch, reason in [(15, 7000, False, "30 m"), (30, -19999, False, "usable"),
+                                                (30, 12000, False, "range"), (30, 6500, True, "SHA-256")]:
+            request = deepcopy(self.request)
+            self.landsat(request, np.full((24,24), value, dtype="int16"), pixel)
+            if mismatch: request["landsat_ndvi"]["sha256"] = "0" * 64
+            doc = self.document(request)
+            before = deepcopy(doc)
+            with self.assertRaisesRegex(ValueError, reason):
+                composition.compose(doc, request, self.catalog)
+            self.assertEqual(doc, before)
+
     def test_cover_preserves_park_water_roads_and_buildings_deterministically(self):
         request=deepcopy(self.request);self.cover(request)
         doc=self.document(request);before=deepcopy(doc)

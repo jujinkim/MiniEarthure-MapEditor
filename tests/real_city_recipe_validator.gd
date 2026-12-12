@@ -100,6 +100,15 @@ func check_inputs() -> void:
 	var recipe := {"version":1, "pbf":"/home/u/src/seoul.osm.pbf", "areas":[{"name":"a"}], "project":"/home/u/out/p", "package":"/home/u/out/m.memap", "python":"/home/u/.venv/bin/python",
 		"dem":"/home/u/dem", "dem_zero_m":20.5, "facilities":{"csv":"/home/u/src/shops.csv", "license":"CC0", "name_column":"n", "latitude_column":"lat", "longitude_column":"lon"}, "full_check":true, "mobile_check":false}
 	var document := synthetic()
+	var with_ndvi := recipe.duplicate(true)
+	with_ndvi.regional = {"version":1, "landsat_ndvi":{"path":"city.tif","sha256":"1".repeat(64)}}
+	var parsed := RECIPE.parse(JSON.stringify(with_ndvi), "/local")
+	check(parsed.ok and parsed.recipe.regional.landsat_ndvi.path == "/local/city.tif", "relative NDVI path")
+	with_ndvi = RECIPE.parse(JSON.stringify(with_ndvi), "/other").recipe
+	var identity := RECIPE.layer_identity(with_ndvi,"osm","a".repeat(64))
+	check(RECIPE.layer_identity(parsed.recipe,"osm","a".repeat(64)) == identity, "NDVI path-independent identity")
+	with_ndvi.regional.landsat_ndvi.sha256 = "2".repeat(64)
+	check(RECIPE.layer_identity(with_ndvi,"osm","a".repeat(64)) != identity, "NDVI bytes change identity")
 	var source_namespace := RECIPE.layer_identity(recipe,"osm","a".repeat(64))
 	var relocated := recipe.duplicate(true)
 	relocated.pbf = "/another/source.pbf"; relocated.project = "/another/project"; relocated.package = "/another/map.memap"
@@ -404,6 +413,8 @@ func run() -> void:
 		var first := ui.store.document.duplicate(true)
 		var repeated := fixed.duplicate(true)
 		repeated.project = scratch.path_join("repeat/project"); repeated.package = scratch.path_join("repeat/city.memap")
+		# Dismiss the previous successful export before opening another import review.
+		ui.export_report.hide()
 		var repeat_report: Dictionary = await runner.run(repeated)
 		check(repeat_report.ok,"repeat identical recipe in a new destination: "+str(repeat_report.get("status","")))
 		var second := ui.store.document.duplicate(true)
@@ -430,6 +441,7 @@ func run() -> void:
 		check(ui.store.undo() == "", "restore content with a new command epoch")
 		check(stale.commit(ui.store) != "" and ui.store._signature(ui.store.document) == snapshot,"stale regional preview rejects even after content restoration")
 		stale.cleanup()
+	ui.export_report.hide()
 	# A square runs the same worker path and stores a four-corner play area.
 	var squared: Dictionary = await runner.run({"version":1, "pbf":source, "center":[9.0001,55.0001], "radius_km":0.5, "shape":"square",
 		"project":scratch.path_join("square/project"), "package":scratch.path_join("square/city.memap"), "full_check":false,

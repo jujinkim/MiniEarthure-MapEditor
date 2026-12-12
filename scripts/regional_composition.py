@@ -150,6 +150,42 @@ def cover(request, frame, boundary):
     return result
 
 
+def landsat_green(descriptor, frame, boundary):
+    """Broad vegetation evidence from an author-selected, cloud-masked USGS NDVI crop."""
+    data = regional.snapshot(descriptor, "landsat_ndvi")
+    with MemoryFile(data) as memory, memory.open(driver="GTiff") as src:
+        if (src.driver != "GTiff" or src.count != 1 or src.dtypes[0] != "int16"
+                or src.width * src.height > 500_000 or not src.crs
+                or src.crs.to_epsg() != frame.project.target_crs.to_epsg()
+                or (src.transform.a, src.transform.b, src.transform.d, src.transform.e) != (30, 0, 0, -30)):
+            raise ValueError("Landsat NDVI needs a bounded 30 m signed int16 crop in the city UTM grid")
+        west, south, east, north = frame.project.transform_bounds(*frame.bbox, errcheck=True)
+        if not box(*src.bounds).covers(box(west, south, east, north)):
+            raise ValueError("Landsat NDVI does not cover the city")
+        band = src.read(1, masked=True)
+        valid = ~np.ma.getmaskarray(band) & (band.data != -19999) & (band.data != 20000)
+        if np.any(valid & ((band.data < -10000) | (band.data > 10000))):
+            raise ValueError("Landsat NDVI values outside the signed Collection 2 range")
+        rows, cols = rasterio.transform.rowcol(src.transform, [west, east], [north, south])
+        if not valid[rows[0]:rows[1]+1, cols[0]:cols[1]+1].any():
+            raise ValueError("Landsat NDVI has no usable samples in the city")
+        # Keep only complete 2x2 groups. A lone 30 m sample over a rooftop,
+        # masked border or street is insufficient to change a city block.
+        high = valid & (band.data >= 6000)
+        groups = high[1:, 1:] & high[:-1, 1:] & high[1:, :-1] & high[:-1, :-1]
+        green = np.zeros_like(high)
+        for y in (0, 1):
+            for x in (0, 1):
+                green[y:y+groups.shape[0], x:x+groups.shape[1]] |= groups
+        # Native UTM pixel edges map directly into the adopted centimetre frame.
+        scale = 100 / frame.scale
+        transform_cm = (rasterio.Affine.scale(scale) @ rasterio.Affine.translation(
+            frame.local[0] - frame.xy[0], frame.local[1] - frame.xy[1]) @ src.transform)
+        regions = [shapely.make_valid(shape(g)) for g, _ in shapes(
+            green.astype("uint8"), mask=green, transform=transform_cm, connectivity=4)]
+    return shapely.set_precision(unary_union(regions), 1).intersection(boundary)
+
+
 class AddedIndex:
     """Incremental cell index keeps supplemental overlap checks local."""
     def __init__(self): self.shapes=[]; self.cells={}
@@ -311,6 +347,19 @@ def compose(document, request, catalog):
         selected = regional.profile(request.get("profile", {}), catalog)
         if code == 60 and selected["terrain"] != "canyon" and selected["climate"] == "arid": style = "sand"
         by_style.setdefault(style, []).append(polygon)
+    if "landsat_ndvi" in request:
+        green = landsat_green(request["landsat_ndvi"], frame, boundary)
+        # Retain finer natural classes and water. Within WorldCover only its
+        # broad built-up class can be split into paved and green residuals.
+        if "worldcover" in request:
+            paved = unary_union(by_style.get("pavers", []))
+            green = green.intersection(paved)
+            if not green.is_empty:
+                by_style["pavers"] = [paved.difference(green)]
+        green = green.difference(cover_blocked)
+        counts["landsat_green_candidate_m2"] = green.area / 10000
+        if not green.is_empty:
+            by_style.setdefault("grassland", []).append(green)
     generated = []
     for style, geometries in sorted(by_style.items()):
         residual = unary_union(geometries).difference(cover_blocked)
@@ -350,7 +399,7 @@ def compose(document, request, catalog):
         for dimension, basis in group.get("regional", {}).get("evidence", {}).items(): evidence[dimension+":"+basis] += 1
     receipt = dict(adapter=OWNER,version=1,inputs=regional.input_receipt(request),counts=dict(sorted(counts.items())),distribution=distribution,evidence=dict(sorted(evidence.items())),objects=diagnostics)
     names, licenses = [], []
-    for key, name in (("worldcover", "ESA WorldCover"), ("buildings", "Overture Buildings")):
+    for key, name in (("worldcover", "ESA WorldCover"), ("buildings", "Overture Buildings"), ("landsat_ndvi", "USGS Landsat NDVI")):
         if key in request:
             names.append(name + " " + request[key]["release"])
             licenses.append(request[key]["license"])

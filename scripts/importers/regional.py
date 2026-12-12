@@ -151,12 +151,14 @@ def snapshot(descriptor, kind):
     data = Path(descriptor["path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != descriptor["sha256"]: raise ValueError(kind + " snapshot SHA-256 mismatch")
     if kind == "worldcover" and descriptor["release"] != "2021-v200": raise ValueError("WorldCover release must be 2021-v200")
+    if kind == "landsat_ndvi" and not re.fullmatch(r"LC0[89]_L2S[PR]_\d{6}_\d{8}_\d{8}_02_(?:T1|T2)", descriptor["release"]):
+        raise ValueError("Landsat NDVI needs a fixed Landsat 8 or 9 Collection 2 Level-2 scene ID")
     if kind == "buildings" and not re.fullmatch(r"20[0-9]{2}-[0-9]{2}-[0-9]{2}\.[0-9]+", descriptor["release"]): raise ValueError("invalid fixed Overture release")
     return data
 
 
 def validate(request, catalog, source_sha=None, bounds=None, read_sources=True):
-    if not isinstance(request, dict) or request.get("version") != 1 or set(request) - {"version", "profile", "regions", "overrides", "worldcover", "buildings", "road_conflicts"}:
+    if not isinstance(request, dict) or request.get("version") != 1 or set(request) - {"version", "profile", "regions", "overrides", "worldcover", "buildings", "landsat_ndvi", "road_conflicts"}:
         raise ValueError("regional request must use v1 keys")
     if request.get("road_conflicts", "reject") not in ("reject", "trim_buildings"): raise ValueError("invalid regional road conflict policy")
     profile(request.get("profile", {}), catalog)
@@ -185,7 +187,7 @@ def validate(request, catalog, source_sha=None, bounds=None, read_sources=True):
             for key, table in (("architecture", "architectures"), ("building_type", "building_types"), ("material", "materials"), ("ground", "ground"), ("roof_shape", "roof_shapes"), ("roof_material", "materials")):
                 if key in row and row[key] not in catalog[table]: raise ValueError("unknown regional override " + key)
             if "height_m" in row and (isinstance(row["height_m"], bool) or not isinstance(row["height_m"], (int,float)) or not math.isfinite(row["height_m"]) or not .1 <= row["height_m"] <= 1000): raise ValueError("invalid regional height override")
-    for key in ("worldcover", "buildings"):
+    for key in ("worldcover", "buildings", "landsat_ndvi"):
         if key not in request: continue
         desc = request[key]
         if read_sources: snapshot(desc, key)
@@ -195,7 +197,7 @@ def validate(request, catalog, source_sha=None, bounds=None, read_sources=True):
 
 def input_receipt(request):
     result = deepcopy(request)
-    for key in ("worldcover", "buildings"):
+    for key in ("worldcover", "buildings", "landsat_ndvi"):
         if key in result: result[key].pop("path", None)
     return result
 
